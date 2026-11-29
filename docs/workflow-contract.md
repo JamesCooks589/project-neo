@@ -35,8 +35,8 @@ UNAVAILABLE_STEP_OUTPUT at ["workflow", "nodes", 3, "bindings", "jobId"].
 A bundle contains bundleVersion: 1, requests and one workflow. The workflow
 contains schemaVersion: 1, identity/revision, input declarations, environment
 requirements, an entry node, nodes, edges and explicit run limits. Revision
-numbers start at one. Revision conflict handling belongs to the future
-application service.
+numbers start at one. Revision conflicts are handled by the
+[application service](application-service.md).
 
 A request node refers to a saved request by ID and supplies bindings for its
 declared inputs. Saved request templates use requestInput references; the node

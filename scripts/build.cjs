@@ -11,6 +11,7 @@ for (const workspace of [
   'workflow-core',
   'fixture-api',
   'http-adapter',
+  'app-service',
   'runner',
 ]) {
   run([

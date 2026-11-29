@@ -45,9 +45,13 @@ Working now:
 - A local fixture API and a runnable job-polling example.
 - Per-attempt traces, definition snapshots, timeout/cancellation controls and
   redacted JSON reports.
+- A shared application service for the saved request library, workflows,
+  environments, revision-checked edits, bundle import/export, live run events
+  and run history, currently with in-memory storage.
 - Jest unit and real HTTP integration tests.
 
-The desktop application, persistence and MCP adapter are not implemented yet.
+The desktop application, durable SQLite storage and MCP adapter are not
+implemented yet.
 
 ## Try it
 
@@ -99,7 +103,8 @@ running.
 Tests run against compiled JavaScript. Coverage is written to coverage/ and
 machine-readable test results to test-results/. Neither is committed.
 
-See the [workflow contract](docs/workflow-contract.md) and
+See the [workflow contract](docs/workflow-contract.md),
+[application service](docs/application-service.md) and
 [implementation decisions](docs/decisions.md).
 
 GitHub Actions checks formatting, types, tests, coverage and schema export on

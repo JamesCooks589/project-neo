@@ -31,8 +31,8 @@ normal user cache.
 ## Still open
 
 SQLite driver, Electron packaging targets, MCP process bridge, editor design,
-final branding and release policy remain open. Storage, the desktop application
-and MCP integration are not implemented yet.
+final branding and release policy remain open. Durable storage, the desktop
+application and MCP integration are not implemented yet.
 
 ## 2026-11-14: headless execution and fixture
 
@@ -68,3 +68,22 @@ and MCP integration are not implemented yet.
   wrong-result, slow-response and disconnection variants.
 - **CLI:** Provide npm run demo and npm run fixture. Save complete reports under
   tmp/runs by default. Use exit codes 0/1/2/130 for passed/failed/errored/cancelled.
+
+## 2026-11-29: shared application service
+
+- **Boundary:** A separate app-service workspace owns the saved library, run
+  orchestration and history. The desktop UI and a future MCP adapter will both
+  use it, in process, instead of the engine or storage. See
+  [the application service guide](application-service.md).
+- **Revisions:** The service owns revision numbers and uses optimistic
+  concurrency: updates and deletes name the revision they replace. Writes are
+  serialized in the service, so stores stay simple.
+- **Drafts:** Saving checks structure only; full validation is on demand and
+  required before running or exporting.
+- **Import:** Imports are all-or-nothing, skip identical definitions and refuse
+  to overwrite different ones unless asked.
+- **Run IDs:** runWorkflow accepts an optional host-supplied runId, so the
+  service can store and stream a run before its first event.
+- **Storage:** A WorkspaceStore interface with an in-memory implementation for
+  now. Runs still marked running when the service opens are recorded as
+  interrupted. Secret values stay outside the store.

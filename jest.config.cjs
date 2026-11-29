@@ -4,6 +4,7 @@ module.exports = {
   roots: [
     '<rootDir>/packages/workflow-core/dist/test',
     '<rootDir>/packages/http-adapter/dist/test',
+    '<rootDir>/packages/app-service/dist/test',
     '<rootDir>/tools/fixture-api/dist/test',
     '<rootDir>/tools/runner/dist/test',
   ],
