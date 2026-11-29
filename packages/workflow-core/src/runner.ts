@@ -69,6 +69,8 @@ export interface RunReport {
 }
 export interface RunOptions {
   http: HttpTransport;
+  /** Lets a host know the run ID before the first event. Defaults to a new UUID. */
+  runId?: string;
   inputs?: Record<string, JsonValue>;
   environment?: Record<string, JsonValue>;
   signal?: AbortSignal;
@@ -110,7 +112,7 @@ export async function runWorkflow(
   if (!validation.ok) throw new WorkflowValidationError(validation.errors);
   const bundle: WorkflowBundle = validation.value;
   freeze(bundle);
-  const runId = randomUUID();
+  const runId = options.runId ?? randomUUID();
   const startedAt = new Date().toISOString();
   const started = performance.now();
   const redactor = new Redactor();

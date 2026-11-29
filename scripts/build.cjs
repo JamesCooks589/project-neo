@@ -11,6 +11,8 @@ for (const workspace of [
   'workflow-core',
   'fixture-api',
   'http-adapter',
+  'app-service',
+  'sqlite-store',
   'runner',
 ]) {
   run([

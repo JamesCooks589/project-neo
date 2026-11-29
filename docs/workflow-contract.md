@@ -35,8 +35,8 @@ UNAVAILABLE_STEP_OUTPUT at ["workflow", "nodes", 3, "bindings", "jobId"].
 A bundle contains bundleVersion: 1, requests and one workflow. The workflow
 contains schemaVersion: 1, identity/revision, input declarations, environment
 requirements, an entry node, nodes, edges and explicit run limits. Revision
-numbers start at one. Revision conflict handling belongs to the future
-application service.
+numbers start at one. Revision conflicts are handled by the
+[application service](application-service.md).
 
 A request node refers to a saved request by ID and supplies bindings for its
 declared inputs. Saved request templates use requestInput references; the node
@@ -83,7 +83,7 @@ fresh scope; no implicit previous-iteration state is supported.
 | workflowInput  | A declared workflow input; outside saved request templates.                                                                    |
 | requestInput   | A declared saved request input; inside its template only.                                                                      |
 | environment    | A named non-secret environment value. Used requests and workflow expressions must declare the name in environmentRequirements. |
-| secret         | A local credential reference; runtime resolution and redaction are future work.                                                |
+| secret         | A local credential reference, resolved at run time by an injected resolver and redacted in diagnostics.                        |
 | stepOutput     | An available node ID and JSON Pointer path.                                                                                    |
 | loopContext    | Current iteration metadata, inside a body or its until predicate.                                                              |
 | bodyResult     | The current body return value, only inside the owning until predicate.                                                         |

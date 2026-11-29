@@ -1,0 +1,21 @@
+{
+  "name": "@project-neo/app-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@project-neo/workflow-core": "0.1.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@project-neo/fixture-api": "0.1.0",
+    "@project-neo/http-adapter": "0.1.0"
+  }
+}

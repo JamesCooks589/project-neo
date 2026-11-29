@@ -17,19 +17,22 @@
 - **Verification:** Use Jest for current contract/validator behaviour. Playwright will exercise real desktop flows once the UI exists. Docker will support the fixture API and headless tooling in a later milestone.
 - **Schema portability:** Test the committed JSON Schema with Ajv independently of Zod. Express the URL path prefix with a standard pattern rather than a library-specific format.
 
-## Dependency follow-up: 2026-11-14
+## Dependency follow-up: 2026-11-29
 
-The runtime dependency audit is clean. The development dependency audit reports
-19 low/moderate findings inherited through Jest's dependency tree. A compatible
-audit fix was applied; the remaining suggested forced fix would downgrade Jest
-to version 25, so it was not applied. Review these findings when updating Jest;
-use npm audit to inspect them and npm audit --omit=dev for the runtime tree.
+The remaining development audit findings came from vulnerable glob and minimatch
+versions inside Jest's coverage tooling. Rather than downgrade Jest, package.json
+pins patched versions through npm overrides (glob 14.0.7, minimatch 11.0.9). Both
+audits are now clean. Remove the overrides once Jest ships patched versions;
+check with npm ls glob minimatch --all.
+
+The project-local npm cache setting was removed from .npmrc; npm uses its
+normal user cache.
 
 ## Still open
 
-SQLite driver, Electron packaging targets, MCP process bridge, editor design,
-final branding and release policy remain open. Storage, the desktop application
-and MCP integration are not implemented yet.
+Electron packaging targets, MCP process bridge, editor design,
+final branding and release policy remain open. The desktop application and
+MCP integration are not implemented yet.
 
 ## 2026-11-14: headless execution and fixture
 
@@ -65,3 +68,46 @@ and MCP integration are not implemented yet.
   wrong-result, slow-response and disconnection variants.
 - **CLI:** Provide npm run demo and npm run fixture. Save complete reports under
   tmp/runs by default. Use exit codes 0/1/2/130 for passed/failed/errored/cancelled.
+
+## 2026-11-29: shared application service
+
+- **Boundary:** A separate app-service workspace owns the saved library, run
+  orchestration and history. The desktop UI and a future MCP adapter will both
+  use it, in process, instead of the engine or storage. See
+  [the application service guide](application-service.md).
+- **Revisions:** The service owns revision numbers and uses optimistic
+  concurrency: updates and deletes name the revision they replace. Writes are
+  serialized in the service, so stores stay simple.
+- **Drafts:** Saving checks structure only; full validation is on demand and
+  required before running or exporting.
+- **Import:** Imports are all-or-nothing, skip identical definitions and refuse
+  to overwrite different ones unless asked.
+- **Run IDs:** runWorkflow accepts an optional host-supplied runId, so the
+  service can store and stream a run before its first event.
+- **Storage:** A WorkspaceStore interface with an in-memory implementation for
+  now. Runs still marked running when the service opens are recorded as
+  interrupted. Secret values stay outside the store.
+
+## 2026-11-29: SQLite driver
+
+- **Driver:** Use Node's built-in node:sqlite rather than better-sqlite3.
+  better-sqlite3 is the conventional choice but is a native add-on that must be
+  rebuilt per Electron version, needs build tools on Windows when prebuilt
+  binaries are missing, and complicates installers. node:sqlite avoids all of
+  that. Accepted risks: it is a release candidate (stability 1.2) rather than
+  stable, it is less proven, and the chosen Electron must bundle a Node that
+  includes it. Verified on Node 24.18 (SQLite 3.53.1). Switching drivers is
+  confined to packages/sqlite-store.
+- **Drizzle:** Use stable drizzle-orm 0.45 with its sqlite-proxy driver over a
+  node:sqlite connection, because the native node-sqlite driver is only in the
+  1.0 beta. Move to drizzle-orm/node-sqlite when 1.0 is stable.
+- **Migrations:** Generate SQL with drizzle-kit, commit it, apply it on open,
+  and fail npm run check when the schema has uncommitted changes.
+- **Storage model:** Definitions are JSON documents keyed by ID; runs add
+  summary columns. WorkspaceStore gained transaction(), used for imports, and
+  every store write, including finished runs, goes through the service's
+  write queue so nothing lands inside another operation's transaction.
+- **Audit:** drizzle-kit depends on an esbuild version with a moderate
+  development-server advisory. drizzle-kit never starts that server, but an
+  npm override pins esbuild 0.25.12 for @esbuild-kit/core-utils so both audits
+  stay clean. Remove it when drizzle-kit drops @esbuild-kit.

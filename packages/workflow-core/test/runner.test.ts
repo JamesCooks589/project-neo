@@ -308,6 +308,23 @@ describe('headless interpreter', () => {
     expect(calls).toHaveLength(2);
   });
 
+  test('uses a host-supplied run ID for the report and every event', async () => {
+    const { http } = scripted();
+    const seen: string[] = [];
+    const report = await runWorkflow(bundleWithMode('success'), {
+      http,
+      runId: 'run_from_host',
+      environment: { baseUrl: 'http://fixture.test' },
+      onEvent: (event) => seen.push(event.runId),
+    });
+    expect(report.runId).toBe('run_from_host');
+    expect(
+      report.events.every((event) => event.runId === 'run_from_host'),
+    ).toBe(true);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(new Set(seen)).toEqual(new Set(['run_from_host']));
+  });
+
   test('cancels an already-aborted run before any node or HTTP dispatch', async () => {
     const controller = new AbortController();
     controller.abort();

@@ -1,0 +1,555 @@
+import { randomUUID } from 'node:crypto';
+import {
+  CONTRACT_VERSION,
+  errorIssue,
+  type HttpTransport,
+  type JsonValue,
+  type RequestDefinition,
+  type RunEvent,
+  type RunOptions,
+  runWorkflow,
+  type ValidationIssue,
+  validateWorkflowBundle,
+  type Workflow,
+  type WorkflowBundle,
+} from '@project-neo/workflow-core';
+import {
+  type DefinitionKind,
+  type Environment,
+  parseDefinition,
+  referencedRequestIds,
+} from './definitions';
+import { ServiceError } from './errors';
+import {
+  type Collection,
+  type RunQuery,
+  type RunRecord,
+  type RunSummary,
+  summarize,
+  type WorkspaceStore,
+} from './store';
+
+export type DefinitionChange = 'created' | 'updated' | 'deleted';
+
+/** Everything a UI or MCP client needs to stay in step with the workspace. */
+export type ServiceEvent =
+  | {
+      type: 'definition.changed';
+      kind: DefinitionKind;
+      id: string;
+      change: DefinitionChange;
+      /** The new revision; omitted for deletions. */
+      revision?: number;
+    }
+  | { type: 'run.started'; run: RunSummary }
+  | { type: 'run.event'; runId: string; event: RunEvent }
+  | { type: 'run.finished'; run: RunSummary };
+
+export interface SecretContext {
+  workflowId: string;
+  environmentId?: string;
+}
+
+export interface AppServiceOptions {
+  store: WorkspaceStore;
+  http: HttpTransport;
+  /** Resolves secret references at run time. Secret values are never stored. */
+  resolveSecret?: (
+    name: string,
+    context: SecretContext,
+    signal: AbortSignal,
+  ) => Promise<string | undefined>;
+  sleep?: RunOptions['sleep'];
+  /** Receives exceptions thrown by subscribers; they never break the service. */
+  onListenerError?: (error: unknown) => void;
+}
+
+export interface DefinitionApi<T> {
+  list(): Promise<T[]>;
+  /** Throws NOT_FOUND. */
+  get(id: string): Promise<T>;
+  /** Assigns revision 1. Throws INVALID_DEFINITION or ALREADY_EXISTS. */
+  create(input: unknown): Promise<T>;
+  /**
+   * Replaces the definition with the same ID, provided the stored revision
+   * still matches. Throws NOT_FOUND, REVISION_CONFLICT or INVALID_DEFINITION.
+   */
+  update(input: unknown, expectedRevision: number): Promise<T>;
+  /** Throws NOT_FOUND, REVISION_CONFLICT or IN_USE. */
+  delete(id: string, expectedRevision: number): Promise<void>;
+}
+
+export interface StartRunOptions {
+  workflowId: string;
+  environmentId?: string;
+  inputs?: Record<string, JsonValue>;
+}
+
+export interface RunHandle {
+  runId: string;
+  /**
+   * Resolves with the stored record when the run finishes, whatever its status.
+   * Rejects only if the final record cannot be stored.
+   */
+  done: Promise<RunRecord>;
+}
+
+export interface ImportOptions {
+  /** Replace existing definitions with different content. Defaults to false. */
+  replace?: boolean;
+}
+
+export interface ImportResult {
+  workflow: Workflow;
+  changes: {
+    kind: 'request' | 'workflow';
+    id: string;
+    change: 'created' | 'updated' | 'unchanged';
+  }[];
+}
+
+export interface AppService {
+  requests: DefinitionApi<RequestDefinition>;
+  workflows: DefinitionApi<Workflow> & {
+    /** Full graph, reference and type checks against the current library. */
+    validate(id: string): Promise<ValidationIssue[]>;
+  };
+  environments: DefinitionApi<Environment>;
+  runs: {
+    /** Validates and starts a run. Throws NOT_FOUND or NOT_RUNNABLE. */
+    start(options: StartRunOptions): Promise<RunHandle>;
+    /** Returns false when the run is not active in this service. */
+    cancel(runId: string): boolean;
+    active(): RunSummary[];
+    list(query?: RunQuery): Promise<RunSummary[]>;
+    /** Throws NOT_FOUND. */
+    get(runId: string): Promise<RunRecord>;
+  };
+  /** Adds a complete, valid bundle's saved requests and workflow. */
+  importBundle(input: unknown, options?: ImportOptions): Promise<ImportResult>;
+  /** Builds a portable, valid bundle. Throws NOT_FOUND or NOT_RUNNABLE. */
+  exportBundle(workflowId: string): Promise<WorkflowBundle>;
+  subscribe(listener: (event: ServiceEvent) => void): () => void;
+  /** Cancels active runs and waits for them and pending writes to finish. */
+  close(): Promise<void>;
+}
+
+/** JSON with sorted keys, so stored and imported content compare reliably. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) =>
+    item !== null && typeof item === 'object' && !Array.isArray(item)
+      ? Object.fromEntries(
+          Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1)),
+        )
+      : item,
+  );
+}
+function sameContent(a: { revision: number }, b: { revision: number }) {
+  return canonical({ ...a, revision: 0 }) === canonical({ ...b, revision: 0 });
+}
+
+/**
+ * Opens the shared application service. Runs left running by a previous
+ * process are marked interrupted, because their reports were never stored.
+ */
+export async function openAppService(
+  options: AppServiceOptions,
+): Promise<AppService> {
+  const { store } = options;
+  const listeners = new Set<(event: ServiceEvent) => void>();
+  const active = new Map<
+    string,
+    { summary: RunSummary; controller: AbortController; done: Promise<unknown> }
+  >();
+  let closed = false;
+  let queue: Promise<unknown> = Promise.resolve();
+
+  // Every store write goes through this queue, so revision checks and the
+  // writes they guard are atomic and no write lands inside a transaction.
+  function serialize<T>(work: () => Promise<T>): Promise<T> {
+    const result = queue.then(work);
+    queue = result.catch(() => undefined);
+    return result;
+  }
+  // New work is refused after close; finishing runs still use serialize.
+  function exclusive<T>(work: () => Promise<T>): Promise<T> {
+    return serialize(() => {
+      if (closed)
+        throw new ServiceError('SERVICE_CLOSED', 'The service is closed.');
+      return work();
+    });
+  }
+
+  function emit(event: ServiceEvent) {
+    for (const listener of listeners) {
+      try {
+        listener(structuredClone(event));
+      } catch (error) {
+        options.onListenerError?.(error);
+      }
+    }
+  }
+
+  function changed(
+    kind: DefinitionKind,
+    id: string,
+    change: DefinitionChange,
+    revision?: number,
+  ) {
+    emit({
+      type: 'definition.changed',
+      kind,
+      id,
+      change,
+      ...(revision === undefined ? {} : { revision }),
+    });
+  }
+
+  async function required<T>(
+    found: Promise<T | undefined>,
+    what: string,
+    id: string,
+  ): Promise<T> {
+    const value = await found;
+    if (value === undefined)
+      throw new ServiceError(
+        'NOT_FOUND',
+        'No ' + what + ' has ID ' + id + '.',
+        [],
+        {
+          id,
+        },
+      );
+    return value;
+  }
+
+  function checkRevision(current: { revision: number }, expected: number) {
+    if (current.revision !== expected)
+      throw new ServiceError(
+        'REVISION_CONFLICT',
+        'Expected revision ' +
+          expected +
+          ' but the stored revision is ' +
+          current.revision +
+          '. Reload and reapply the change.',
+        [],
+        { expectedRevision: expected, currentRevision: current.revision },
+      );
+  }
+
+  function definitions<
+    K extends DefinitionKind,
+    T extends { id: string; revision: number },
+  >(
+    kind: K,
+    collection: Collection<T>,
+    beforeDelete: (id: string) => Promise<void> = async () => {},
+  ): DefinitionApi<T> {
+    const parse = (input: unknown, revision: number) =>
+      parseDefinition(kind, input, revision) as unknown as T;
+    return {
+      list: () => collection.list(),
+      get: (id) => required(collection.get(id), kind, id),
+      create: (input) =>
+        exclusive(async () => {
+          const value = parse(input, 1);
+          if ((await collection.get(value.id)) !== undefined)
+            throw new ServiceError(
+              'ALREADY_EXISTS',
+              'A ' + kind + ' with ID ' + value.id + ' already exists.',
+              [],
+              { id: value.id },
+            );
+          await collection.put(value);
+          changed(kind, value.id, 'created', value.revision);
+          return structuredClone(value);
+        }),
+      update: (input, expectedRevision) =>
+        exclusive(async () => {
+          const value = parse(input, expectedRevision + 1);
+          const current = await required(
+            collection.get(value.id),
+            kind,
+            value.id,
+          );
+          checkRevision(current, expectedRevision);
+          await collection.put(value);
+          changed(kind, value.id, 'updated', value.revision);
+          return structuredClone(value);
+        }),
+      delete: (id, expectedRevision) =>
+        exclusive(async () => {
+          const current = await required(collection.get(id), kind, id);
+          checkRevision(current, expectedRevision);
+          await beforeDelete(id);
+          await collection.delete(id);
+          changed(kind, id, 'deleted');
+        }),
+    };
+  }
+
+  async function assemble(workflowId: string): Promise<WorkflowBundle> {
+    const workflow = await required(
+      store.workflows.get(workflowId),
+      'workflow',
+      workflowId,
+    );
+    const requests: RequestDefinition[] = [];
+    // Missing requests are left for validation to report as UNKNOWN_REQUEST.
+    for (const id of [...referencedRequestIds(workflow)].sort()) {
+      const request = await store.requests.get(id);
+      if (request !== undefined) requests.push(request);
+    }
+    return { bundleVersion: CONTRACT_VERSION, requests, workflow };
+  }
+
+  async function runnable(workflowId: string): Promise<WorkflowBundle> {
+    const validation = validateWorkflowBundle(await assemble(workflowId));
+    if (!validation.ok)
+      throw new ServiceError(
+        'NOT_RUNNABLE',
+        'Workflow ' + workflowId + ' has validation issues.',
+        validation.errors,
+        { id: workflowId },
+      );
+    return validation.value;
+  }
+
+  const recovered = new Date().toISOString();
+  for (const summary of await store.runs.list({ status: 'running' })) {
+    const record = await store.runs.get(summary.runId);
+    if (record === undefined) continue;
+    await store.runs.put({
+      ...record,
+      status: 'interrupted',
+      error: {
+        code: 'RUN_INTERRUPTED',
+        message:
+          'The application stopped before this run finished. Detected at ' +
+          recovered +
+          '.',
+      },
+    });
+  }
+
+  const service: AppService = {
+    requests: definitions('request', store.requests, async (id) => {
+      const users = (await store.workflows.list())
+        .filter((workflow) => referencedRequestIds(workflow).has(id))
+        .map((workflow) => workflow.id);
+      if (users.length > 0)
+        throw new ServiceError(
+          'IN_USE',
+          'Request ' + id + ' is used by: ' + users.join(', ') + '.',
+          [],
+          { id, workflowIds: users },
+        );
+    }),
+    workflows: {
+      ...definitions('workflow', store.workflows),
+      async validate(id) {
+        const validation = validateWorkflowBundle(await assemble(id));
+        return validation.ok ? [] : validation.errors;
+      },
+    },
+    environments: definitions('environment', store.environments),
+
+    runs: {
+      start(request) {
+        return exclusive(async () => {
+          // Read the workflow and its requests together, under the write lock,
+          // and register the run before close() can observe the lock released.
+          const bundle = await runnable(request.workflowId);
+          const environment =
+            request.environmentId === undefined
+              ? undefined
+              : await required(
+                  store.environments.get(request.environmentId),
+                  'environment',
+                  request.environmentId,
+                );
+          const summary: RunSummary = {
+            runId: randomUUID(),
+            workflowId: bundle.workflow.id,
+            workflowRevision: bundle.workflow.revision,
+            ...(request.environmentId === undefined
+              ? {}
+              : { environmentId: request.environmentId }),
+            status: 'running',
+            startedAt: new Date().toISOString(),
+          };
+          await store.runs.put(summary);
+          const { runId } = summary;
+          const controller = new AbortController();
+          const context: SecretContext = {
+            workflowId: summary.workflowId,
+            ...(summary.environmentId === undefined
+              ? {}
+              : { environmentId: summary.environmentId }),
+          };
+          const { resolveSecret } = options;
+
+          emit({ type: 'run.started', run: summary });
+          const done = (async (): Promise<RunRecord> => {
+            let record: RunRecord;
+            try {
+              const report = await runWorkflow(bundle, {
+                runId,
+                http: options.http,
+                environment: environment?.values ?? {},
+                signal: controller.signal,
+                ...(request.inputs === undefined
+                  ? {}
+                  : { inputs: request.inputs }),
+                ...(resolveSecret === undefined
+                  ? {}
+                  : {
+                      resolveSecret: (name, signal) =>
+                        resolveSecret(name, context, signal),
+                    }),
+                ...(options.sleep === undefined
+                  ? {}
+                  : { sleep: options.sleep }),
+                onEvent: (event) => emit({ type: 'run.event', runId, event }),
+              });
+              record = {
+                ...summary,
+                status: report.status,
+                finishedAt: report.finishedAt,
+                report,
+              };
+            } catch (error) {
+              record = {
+                ...summary,
+                status: 'errored',
+                finishedAt: new Date().toISOString(),
+                error: errorIssue(error),
+              };
+            }
+            try {
+              await serialize(() => store.runs.put(record));
+            } finally {
+              active.delete(runId);
+              emit({ type: 'run.finished', run: summarize(record) });
+            }
+            return record;
+          })();
+          // Callers may ignore done; storage failures still reach those who await it.
+          done.catch(() => undefined);
+          active.set(runId, { summary, controller, done });
+          return { runId, done };
+        });
+      },
+      cancel(runId) {
+        const run = active.get(runId);
+        if (run === undefined) return false;
+        run.controller.abort();
+        return true;
+      },
+      active: () =>
+        [...active.values()].map((run) => structuredClone(run.summary)),
+      list: (query) => store.runs.list(query),
+      get: (runId) => required(store.runs.get(runId), 'run', runId),
+    },
+
+    importBundle(input, importOptions = {}) {
+      const validation = validateWorkflowBundle(input);
+      if (!validation.ok)
+        return Promise.reject(
+          new ServiceError(
+            'INVALID_DEFINITION',
+            'The bundle has validation issues.',
+            validation.errors,
+          ),
+        );
+      const bundle = validation.value;
+      return exclusive(async () => {
+        type Plan = {
+          kind: 'request' | 'workflow';
+          value: RequestDefinition | Workflow;
+          current: { revision: number } | undefined;
+        };
+        const plans: Plan[] = [];
+        for (const value of bundle.requests)
+          plans.push({
+            kind: 'request',
+            value,
+            current: await store.requests.get(value.id),
+          });
+        plans.push({
+          kind: 'workflow',
+          value: bundle.workflow,
+          current: await store.workflows.get(bundle.workflow.id),
+        });
+
+        const conflicts = plans.filter(
+          (plan) =>
+            plan.current !== undefined &&
+            !sameContent(plan.current, plan.value),
+        );
+        if (conflicts.length > 0 && importOptions.replace !== true)
+          throw new ServiceError(
+            'ALREADY_EXISTS',
+            'Different definitions already use these IDs: ' +
+              conflicts.map((plan) => plan.value.id).join(', ') +
+              '. Import with replace to overwrite them.',
+            [],
+            { ids: conflicts.map((plan) => plan.value.id) },
+          );
+
+        // Every check has passed; write everything or nothing.
+        const changes: ImportResult['changes'] = [];
+        const written: {
+          kind: DefinitionKind;
+          id: string;
+          change: DefinitionChange;
+          revision: number;
+        }[] = [];
+        let workflow = bundle.workflow;
+        await store.transaction(async () => {
+          for (const plan of plans) {
+            const { kind, current } = plan;
+            if (current !== undefined && sameContent(current, plan.value)) {
+              changes.push({ kind, id: plan.value.id, change: 'unchanged' });
+              if (kind === 'workflow') workflow = current as Workflow;
+              continue;
+            }
+            const revision = current === undefined ? 1 : current.revision + 1;
+            const value = { ...plan.value, revision };
+            if (kind === 'request')
+              await store.requests.put(value as RequestDefinition);
+            else {
+              workflow = value as Workflow;
+              await store.workflows.put(workflow);
+            }
+            const change = current === undefined ? 'created' : 'updated';
+            changes.push({ kind, id: value.id, change });
+            written.push({ kind, id: value.id, change, revision });
+          }
+        });
+        // Notify only once the transaction has committed.
+        for (const item of written)
+          changed(item.kind, item.id, item.change, item.revision);
+        return { workflow: structuredClone(workflow), changes };
+      });
+    },
+
+    exportBundle: (workflowId) => runnable(workflowId),
+
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+
+    async close() {
+      if (closed) return;
+      closed = true;
+      // Later queued writes now fail; let the current one finish registering.
+      await queue;
+      const running = [...active.values()];
+      for (const run of running) run.controller.abort();
+      await Promise.allSettled(running.map((run) => run.done));
+    },
+  };
+  return service;
+}
