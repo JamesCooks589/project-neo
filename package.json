@@ -11,7 +11,8 @@
   },
   "workspaces": [
     "packages/*",
-    "tools/*"
+    "tools/*",
+    "apps/*"
   ],
   "scripts": {
     "build": "node scripts/build.cjs",
@@ -27,7 +28,9 @@
     "fixture": "npm run build && node tools/fixture-api/dist/src/cli.js",
     "check": "npm run format:check && npm run typecheck && npm run test:ci && npm run schema:check && npm run db:check",
     "db:generate": "npm run db:generate --workspace @project-neo/sqlite-store",
-    "db:check": "node scripts/check-migrations.cjs"
+    "db:check": "node scripts/check-migrations.cjs",
+    "desktop": "npm run build && npm run start --workspace @project-neo/desktop",
+    "test:e2e": "npm run build && npm run test:e2e --workspace @project-neo/desktop"
   },
   "devDependencies": {
     "@jest/globals": "30.5.2",

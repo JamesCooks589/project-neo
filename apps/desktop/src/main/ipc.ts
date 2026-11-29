@@ -1,0 +1,93 @@
+import { type IpcMainInvokeEvent, ipcMain, type WebContents } from 'electron';
+import { type AppService, ServiceError } from '@project-neo/app-service';
+import {
+  type ApiMethod,
+  apiMethods,
+  channels,
+  type DesktopApi,
+  type InvokeResult,
+} from '../shared/api';
+
+type Handlers = {
+  [K in ApiMethod]: (
+    ...args: Parameters<DesktopApi[K]>
+  ) => ReturnType<DesktopApi[K]>;
+};
+
+function handlers(service: AppService): Handlers {
+  return {
+    listWorkflows: () => service.workflows.list(),
+    getBundle: (workflowId) => service.exportBundle(workflowId),
+    validateWorkflow: (workflowId) => service.workflows.validate(workflowId),
+    listEnvironments: () => service.environments.list(),
+    startRun: async (options) => {
+      const { runId } = await service.runs.start(options);
+      return { runId };
+    },
+    cancelRun: async (runId) => service.runs.cancel(runId),
+    listRuns: (query) => service.runs.list(query),
+    getRun: (runId) => service.runs.get(runId),
+  };
+}
+
+function failure(error: unknown): InvokeResult {
+  if (error instanceof ServiceError)
+    return {
+      ok: false,
+      error: {
+        code: error.code,
+        message: error.message,
+        issues: error.issues,
+      },
+    };
+  return {
+    ok: false,
+    error: {
+      code: 'UNEXPECTED_ERROR',
+      message: error instanceof Error ? error.message : String(error),
+      issues: [],
+    },
+  };
+}
+
+/**
+ * Exposes the service to the app's own page only. Calls from any other frame,
+ * or naming an unknown method, are refused.
+ */
+export function registerIpc(
+  service: AppService,
+  isTrustedSender: (event: IpcMainInvokeEvent) => boolean,
+  target: () => WebContents | undefined,
+): () => void {
+  const table = handlers(service) as Record<
+    string,
+    (...args: unknown[]) => Promise<unknown>
+  >;
+  ipcMain.handle(
+    channels.invoke,
+    async (event, method: unknown, args: unknown): Promise<InvokeResult> => {
+      if (!isTrustedSender(event))
+        return failure(new Error('Refused a call from an untrusted frame.'));
+      if (
+        typeof method !== 'string' ||
+        !(apiMethods as readonly string[]).includes(method) ||
+        !Array.isArray(args)
+      )
+        return failure(new Error('Unknown desktop API call.'));
+      try {
+        return { ok: true, value: await table[method]!(...args) };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+  const unsubscribe = service.subscribe((event) => {
+    const contents = target();
+    if (contents !== undefined && !contents.isDestroyed())
+      contents.send(channels.event, event);
+  });
+  return () => {
+    unsubscribe();
+    ipcMain.removeHandler(channels.invoke);
+  };
+}

@@ -13,6 +13,7 @@ for (const workspace of [
   'http-adapter',
   'app-service',
   'sqlite-store',
+  'desktop',
   'runner',
 ]) {
   run([

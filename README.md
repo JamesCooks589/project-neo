@@ -12,6 +12,8 @@ People and external AI assistants will work with the same workflow model. A loca
 
 This project is intended for learning, personal use, and as a portfolio piece.
 
+![The desktop app after running the example workflow: the board shows each step completed, the poll loop ran three times, and the side panel lists the run's events.](docs/images/desktop-run.png)
+
 ## Planned technology
 
 - Electron, React, and TypeScript for the desktop application.
@@ -51,9 +53,8 @@ official sqlite-proxy driver until 1.0 is stable.
 - GitHub Actions for continuous integration and future release automation.
 - Docker for local test APIs and headless tooling, alongside a native desktop application.
 
-Jest tests, the headless runner, a local fixture API and GitHub Actions CI are
-implemented. Desktop tests, containers and release automation will follow their
-corresponding application features.
+Jest unit tests, Playwright desktop tests and GitHub Actions CI are in place.
+Containers and release automation will follow their corresponding features.
 
 ## Status
 
@@ -72,14 +73,31 @@ Working now:
   and run history.
 - Durable SQLite storage with committed Drizzle migrations, plus an in-memory
   store for tests.
-- Jest unit and real HTTP integration tests.
+- A desktop app (Electron, React and React Flow) that shows a workflow on a
+  read-only board, runs it, animates progress live and keeps a browsable run
+  history with a per-invocation trace.
+- Jest unit and real HTTP integration tests, and Playwright tests of the
+  desktop app.
 
-The desktop application and MCP adapter are not implemented yet.
+Editing on the board, packaged installers and the MCP adapter are not
+implemented yet.
 
 ## Try it
 
 ```sh
 npm ci
+npm run desktop
+```
+
+This opens the desktop app with the example workflow and a local demo API, so
+no third-party service or API key is needed. Press Run to watch it create a
+job, poll until it completes and check the result. The workspace is stored in
+your user data folder, so runs remain in History after a restart. See the
+[desktop app guide](docs/desktop-app.md).
+
+The same workflow also runs without a window:
+
+```sh
 npm run demo
 ```
 
@@ -113,6 +131,8 @@ running.
 | --------------------- | ---------------------------------------------------- |
 | npm run build         | Compile all workspaces and their tests.              |
 | npm run typecheck     | Build dependencies and run strict TypeScript checks. |
+| npm run desktop       | Build and open the desktop app.                      |
+| npm run test:e2e      | Build and run the Playwright desktop tests.          |
 | npm run demo          | Run the example against a temporary local API.       |
 | npm run fixture       | Start the standalone local fixture API.              |
 | npm test              | Build and run Jest tests.                            |

@@ -1,8 +1,8 @@
 # Contributing
 
-Project Neo has a working headless runner, local HTTP fixture and shared
-application service with SQLite storage. The next planned milestone is the
-desktop shell.
+Project Neo has a working headless runner, local HTTP fixture, shared
+application service with SQLite storage, and a desktop app that views and runs
+workflows. The next planned milestone is editing workflows on the board.
 
 ## Set up and verify
 

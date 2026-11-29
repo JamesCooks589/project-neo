@@ -1,0 +1,32 @@
+{
+  "name": "@project-neo/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Project Neo desktop application.",
+  "type": "commonjs",
+  "main": "dist/src/main/main.js",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.renderer.json && vite build --config vite.config.mts",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.renderer.json",
+    "start": "electron .",
+    "test:e2e": "playwright test --config playwright.config.ts"
+  },
+  "dependencies": {
+    "@project-neo/app-service": "0.1.0",
+    "@project-neo/fixture-api": "0.1.0",
+    "@project-neo/http-adapter": "0.1.0",
+    "@project-neo/sqlite-store": "0.1.0",
+    "@project-neo/workflow-core": "0.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@xyflow/react": "13.0.3",
+    "electron": "45.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.4.0"
+  }
+}
