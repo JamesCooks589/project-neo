@@ -5,6 +5,7 @@ import {
   _electron as electron,
   type ElectronApplication,
   expect,
+  type Page,
   test,
 } from '@playwright/test';
 
@@ -14,8 +15,14 @@ let userData: string;
 
 function launch() {
   return electron.launch({
-    // GitHub's Linux runners cannot use Chromium's sandbox helper.
-    args: [main, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
+    // GitHub's Linux runners cannot use Chromium's sandbox helper, and their
+    // virtual display has no GPU.
+    args: [
+      main,
+      ...(process.platform === 'linux'
+        ? ['--no-sandbox', '--disable-gpu']
+        : []),
+    ],
     env: { ...process.env, NEO_USER_DATA: userData },
   });
 }
@@ -27,6 +34,18 @@ test.afterEach(() => rmSync(userData, { recursive: true, force: true }));
 
 async function closeApp(app: ElectronApplication) {
   await app.close();
+}
+
+/** Screenshots document the run; a display that cannot capture them is noted, not failed. */
+async function capture(page: Page, name: string) {
+  try {
+    await page.screenshot({ path: join(screenshots, name) });
+  } catch (error) {
+    test.info().annotations.push({
+      type: 'screenshot skipped',
+      description: name + ': ' + (error as Error).message.split('\n')[0],
+    });
+  }
 }
 
 test('runs the example workflow from the board and keeps its history', async () => {
@@ -43,7 +62,7 @@ test('runs the example workflow from the board and keeps its history', async () 
     'passed',
   ])
     await expect(page.getByTestId('node-' + id)).toBeVisible();
-  await page.screenshot({ path: join(screenshots, 'board.png') });
+  await capture(page, 'board.png');
 
   await page.getByRole('button', { name: 'Run' }).click();
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
@@ -59,7 +78,7 @@ test('runs the example workflow from the board and keeps its history', async () 
     'data-status',
     'skipped',
   );
-  await page.screenshot({ path: join(screenshots, 'run-passed.png') });
+  await capture(page, 'run-passed.png');
 
   await page.getByRole('tab', { name: 'Trace' }).click();
   await expect(page.getByTestId('trace')).toContainText('15 invocations');
@@ -67,7 +86,7 @@ test('runs the example workflow from the board and keeps its history', async () 
   await expect(page.getByTestId('trace')).toContainText(
     '3 invocations of poll_request',
   );
-  await page.screenshot({ path: join(screenshots, 'trace.png') });
+  await capture(page, 'trace.png');
   await closeApp(app);
 
   // History is stored on disk and survives a restart.
