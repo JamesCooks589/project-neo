@@ -83,7 +83,7 @@ fresh scope; no implicit previous-iteration state is supported.
 | workflowInput  | A declared workflow input; outside saved request templates.                                                                    |
 | requestInput   | A declared saved request input; inside its template only.                                                                      |
 | environment    | A named non-secret environment value. Used requests and workflow expressions must declare the name in environmentRequirements. |
-| secret         | A local credential reference; runtime resolution and redaction are future work.                                                |
+| secret         | A local credential reference, resolved at run time by an injected resolver and redacted in diagnostics.                        |
 | stepOutput     | An available node ID and JSON Pointer path.                                                                                    |
 | loopContext    | Current iteration metadata, inside a body or its until predicate.                                                              |
 | bodyResult     | The current body return value, only inside the owning until predicate.                                                         |

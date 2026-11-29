@@ -17,13 +17,16 @@
 - **Verification:** Use Jest for current contract/validator behaviour. Playwright will exercise real desktop flows once the UI exists. Docker will support the fixture API and headless tooling in a later milestone.
 - **Schema portability:** Test the committed JSON Schema with Ajv independently of Zod. Express the URL path prefix with a standard pattern rather than a library-specific format.
 
-## Dependency follow-up: 2026-11-14
+## Dependency follow-up: 2026-11-29
 
-The runtime dependency audit is clean. The development dependency audit reports
-19 low/moderate findings inherited through Jest's dependency tree. A compatible
-audit fix was applied; the remaining suggested forced fix would downgrade Jest
-to version 25, so it was not applied. Review these findings when updating Jest;
-use npm audit to inspect them and npm audit --omit=dev for the runtime tree.
+The remaining development audit findings came from vulnerable glob and minimatch
+versions inside Jest's coverage tooling. Rather than downgrade Jest, package.json
+pins patched versions through npm overrides (glob 14.0.7, minimatch 11.0.9). Both
+audits are now clean. Remove the overrides once Jest ships patched versions;
+check with npm ls glob minimatch --all.
+
+The project-local npm cache setting was removed from .npmrc; npm uses its
+normal user cache.
 
 ## Still open
 
