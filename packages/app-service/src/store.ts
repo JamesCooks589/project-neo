@@ -55,10 +55,21 @@ export interface WorkspaceStore {
     list(query?: RunQuery): Promise<RunSummary[]>;
     put(record: RunRecord): Promise<void>;
   };
+  /**
+   * Keeps all of work's writes or none of them. The service never nests
+   * transactions and sends no other writes while one is open.
+   */
+  transaction<T>(work: () => Promise<T>): Promise<T>;
 }
 
-function collection<T extends { id: string }>(): Collection<T> {
-  const items = new Map<string, T>();
+/** Binary ordering, matching SQLite's default collation. */
+export function compareIds(a: string, b: string) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function collection<T extends { id: string }>(
+  items: Map<string, T>,
+): Collection<T> {
   return {
     async get(id) {
       const item = items.get(id);
@@ -67,7 +78,7 @@ function collection<T extends { id: string }>(): Collection<T> {
     async list() {
       return [...items.values()]
         .map((item) => structuredClone(item))
-        .sort((a, b) => a.id.localeCompare(b.id));
+        .sort((a, b) => compareIds(a.id, b.id));
     },
     async put(value) {
       items.set(value.id, structuredClone(value));
@@ -88,13 +99,20 @@ export function summarize(record: RunRecord): RunSummary {
  * so callers cannot change stored state by mutating returned objects.
  */
 export function createMemoryStore(): WorkspaceStore {
-  const runs = new Map<string, RunRecord>();
+  const state = {
+    requests: new Map<string, RequestDefinition>(),
+    workflows: new Map<string, Workflow>(),
+    environments: new Map<string, Environment>(),
+    runs: new Map<string, RunRecord>(),
+    // Insertion order breaks start-time ties, like SQLite's rowid.
+    added: new Map<string, number>(),
+  };
+  const { runs, added } = state;
   let order = 0;
-  const added = new Map<string, number>();
   return {
-    requests: collection(),
-    workflows: collection(),
-    environments: collection(),
+    requests: collection(state.requests),
+    workflows: collection(state.workflows),
+    environments: collection(state.environments),
     runs: {
       async get(runId) {
         const record = runs.get(runId);
@@ -121,6 +139,20 @@ export function createMemoryStore(): WorkspaceStore {
         if (!added.has(record.runId)) added.set(record.runId, order++);
         runs.set(record.runId, structuredClone(record));
       },
+    },
+    async transaction(work) {
+      const saved = structuredClone(state);
+      try {
+        return await work();
+      } catch (error) {
+        for (const key of Object.keys(state) as (keyof typeof state)[]) {
+          const live = state[key] as Map<string, unknown>;
+          live.clear();
+          for (const [id, value] of saved[key] as Map<string, unknown>)
+            live.set(id, value);
+        }
+        throw error;
+      }
     },
   };
 }

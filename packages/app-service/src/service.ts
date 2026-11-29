@@ -164,15 +164,20 @@ export async function openAppService(
   let closed = false;
   let queue: Promise<unknown> = Promise.resolve();
 
-  // Serializes writes so revision checks and the writes they guard are atomic.
+  // Every store write goes through this queue, so revision checks and the
+  // writes they guard are atomic and no write lands inside a transaction.
+  function serialize<T>(work: () => Promise<T>): Promise<T> {
+    const result = queue.then(work);
+    queue = result.catch(() => undefined);
+    return result;
+  }
+  // New work is refused after close; finishing runs still use serialize.
   function exclusive<T>(work: () => Promise<T>): Promise<T> {
-    const result = queue.then(() => {
+    return serialize(() => {
       if (closed)
         throw new ServiceError('SERVICE_CLOSED', 'The service is closed.');
       return work();
     });
-    queue = result.catch(() => undefined);
-    return result;
   }
 
   function emit(event: ServiceEvent) {
@@ -422,7 +427,7 @@ export async function openAppService(
               };
             }
             try {
-              await store.runs.put(record);
+              await serialize(() => store.runs.put(record));
             } finally {
               active.delete(runId);
               emit({ type: 'run.finished', run: summarize(record) });
@@ -492,28 +497,39 @@ export async function openAppService(
             { ids: conflicts.map((plan) => plan.value.id) },
           );
 
-        // Every check has passed; nothing has been written yet.
+        // Every check has passed; write everything or nothing.
         const changes: ImportResult['changes'] = [];
+        const written: {
+          kind: DefinitionKind;
+          id: string;
+          change: DefinitionChange;
+          revision: number;
+        }[] = [];
         let workflow = bundle.workflow;
-        for (const plan of plans) {
-          const { kind, current } = plan;
-          if (current !== undefined && sameContent(current, plan.value)) {
-            changes.push({ kind, id: plan.value.id, change: 'unchanged' });
-            if (kind === 'workflow') workflow = current as Workflow;
-            continue;
+        await store.transaction(async () => {
+          for (const plan of plans) {
+            const { kind, current } = plan;
+            if (current !== undefined && sameContent(current, plan.value)) {
+              changes.push({ kind, id: plan.value.id, change: 'unchanged' });
+              if (kind === 'workflow') workflow = current as Workflow;
+              continue;
+            }
+            const revision = current === undefined ? 1 : current.revision + 1;
+            const value = { ...plan.value, revision };
+            if (kind === 'request')
+              await store.requests.put(value as RequestDefinition);
+            else {
+              workflow = value as Workflow;
+              await store.workflows.put(workflow);
+            }
+            const change = current === undefined ? 'created' : 'updated';
+            changes.push({ kind, id: value.id, change });
+            written.push({ kind, id: value.id, change, revision });
           }
-          const revision = current === undefined ? 1 : current.revision + 1;
-          const value = { ...plan.value, revision };
-          if (kind === 'request')
-            await store.requests.put(value as RequestDefinition);
-          else {
-            workflow = value as Workflow;
-            await store.workflows.put(workflow);
-          }
-          const change = current === undefined ? 'created' : 'updated';
-          changes.push({ kind, id: value.id, change });
-          changed(kind, value.id, change, revision);
-        }
+        });
+        // Notify only once the transaction has committed.
+        for (const item of written)
+          changed(item.kind, item.id, item.change, item.revision);
         return { workflow: structuredClone(workflow), changes };
       });
     },

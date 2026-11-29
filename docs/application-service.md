@@ -75,10 +75,26 @@ const record = await run.done;
 
 ## Storage
 
-WorkspaceStore is a small persistence interface: three definition collections
-and a run history. createMemoryStore is a non-durable implementation for tests
-and early UI work; it copies values in and out like a real database would. The
-SQLite and Drizzle implementation will implement the same interface. Live run
+WorkspaceStore is a small persistence interface: three definition collections,
+a run history and a transaction method. There are two implementations, and the
+same contract tests run against both:
+
+- createMemoryStore, non-durable, for tests and early UI work. It copies values
+  in and out like a real database would.
+- openSqliteStore(path) in packages/sqlite-store, which uses node:sqlite and
+  Drizzle, applies pending migrations when it opens, and uses WAL journaling
+  for files. Pass :memory: for a throwaway database.
+
+Definitions are stored as JSON documents keyed by ID, with the revision in its
+own column. Runs keep summary columns for history queries alongside the full
+record. Imports run inside one transaction, and change notifications are sent
+only after it commits. To change the schema, edit
+packages/sqlite-store/src/schema.ts, run npm run db:generate and commit the
+generated migration; npm run check fails if they differ.
+
+The SQLite connection is synchronous, so a large query briefly blocks the
+process that owns it. In the desktop app that will be the main process (or a
+worker), never a renderer. Live run
 events are streamed to subscribers, not stored incrementally; the stored report
 contains the complete ordered event list.
 

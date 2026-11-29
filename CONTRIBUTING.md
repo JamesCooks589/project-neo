@@ -1,8 +1,8 @@
 # Contributing
 
 Project Neo has a working headless runner, local HTTP fixture and shared
-application service. The next planned milestones are SQLite persistence behind
-the service's storage interface and the desktop shell.
+application service with SQLite storage. The next planned milestone is the
+desktop shell.
 
 ## Set up and verify
 

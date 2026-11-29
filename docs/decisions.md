@@ -30,9 +30,9 @@ normal user cache.
 
 ## Still open
 
-SQLite driver, Electron packaging targets, MCP process bridge, editor design,
-final branding and release policy remain open. Durable storage, the desktop
-application and MCP integration are not implemented yet.
+Electron packaging targets, MCP process bridge, editor design,
+final branding and release policy remain open. The desktop application and
+MCP integration are not implemented yet.
 
 ## 2026-11-14: headless execution and fixture
 
@@ -87,3 +87,27 @@ application and MCP integration are not implemented yet.
 - **Storage:** A WorkspaceStore interface with an in-memory implementation for
   now. Runs still marked running when the service opens are recorded as
   interrupted. Secret values stay outside the store.
+
+## 2026-11-29: SQLite driver
+
+- **Driver:** Use Node's built-in node:sqlite rather than better-sqlite3.
+  better-sqlite3 is the conventional choice but is a native add-on that must be
+  rebuilt per Electron version, needs build tools on Windows when prebuilt
+  binaries are missing, and complicates installers. node:sqlite avoids all of
+  that. Accepted risks: it is a release candidate (stability 1.2) rather than
+  stable, it is less proven, and the chosen Electron must bundle a Node that
+  includes it. Verified on Node 24.18 (SQLite 3.53.1). Switching drivers is
+  confined to packages/sqlite-store.
+- **Drizzle:** Use stable drizzle-orm 0.45 with its sqlite-proxy driver over a
+  node:sqlite connection, because the native node-sqlite driver is only in the
+  1.0 beta. Move to drizzle-orm/node-sqlite when 1.0 is stable.
+- **Migrations:** Generate SQL with drizzle-kit, commit it, apply it on open,
+  and fail npm run check when the schema has uncommitted changes.
+- **Storage model:** Definitions are JSON documents keyed by ID; runs add
+  summary columns. WorkspaceStore gained transaction(), used for imports, and
+  every store write, including finished runs, goes through the service's
+  write queue so nothing lands inside another operation's transaction.
+- **Audit:** drizzle-kit depends on an esbuild version with a moderate
+  development-server advisory. drizzle-kit never starts that server, but an
+  npm override pins esbuild 0.25.12 for @esbuild-kit/core-utils so both audits
+  stay clean. Remove it when drizzle-kit drops @esbuild-kit.

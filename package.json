@@ -25,7 +25,9 @@
     "schema:check": "npm run build && node scripts/export-schema.cjs --check",
     "demo": "npm run build && node tools/runner/dist/src/cli.js",
     "fixture": "npm run build && node tools/fixture-api/dist/src/cli.js",
-    "check": "npm run format:check && npm run typecheck && npm run test:ci && npm run schema:check"
+    "check": "npm run format:check && npm run typecheck && npm run test:ci && npm run schema:check && npm run db:check",
+    "db:generate": "npm run db:generate --workspace @project-neo/sqlite-store",
+    "db:check": "node scripts/check-migrations.cjs"
   },
   "devDependencies": {
     "@jest/globals": "30.5.2",
@@ -37,6 +39,9 @@
   },
   "overrides": {
     "glob": "14.0.7",
-    "minimatch": "11.0.9"
+    "minimatch": "11.0.9",
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    }
   }
 }

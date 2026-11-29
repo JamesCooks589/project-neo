@@ -6,3 +6,4 @@ tmp/
 package-lock.json
 LICENSE
 schemas/workflow-bundle.schema.json
+packages/sqlite-store/drizzle/

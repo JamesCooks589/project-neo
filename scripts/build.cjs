@@ -12,6 +12,7 @@ for (const workspace of [
   'fixture-api',
   'http-adapter',
   'app-service',
+  'sqlite-store',
   'runner',
 ]) {
   run([

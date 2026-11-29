@@ -18,9 +18,31 @@ This project is intended for learning, personal use, and as a portfolio piece.
 - React Flow for the workflow board.
 - Versioned JSON and Zod for the workflow contract and validation.
 - A standalone TypeScript runner using Undici for HTTP requests.
-- SQLite and Drizzle for local persistence.
+- SQLite, through Node's built-in node:sqlite module, and Drizzle for local
+  persistence (see [why node:sqlite](#why-nodesqlite)).
 - CodeMirror for request and response editing.
 - MCP for external AI access to workflows and execution evidence.
+
+### Why node:sqlite
+
+better-sqlite3 is the usual choice for SQLite in Electron apps. It is mature
+and fast, but it is a native add-on: it must be rebuilt for each Electron
+version, prebuilt binaries have lagged behind new Electron releases, Windows
+builds then need C++ build tools, and installers must keep the compiled file
+outside the app archive. That is recurring work on every upgrade, in CI on two
+operating systems, for a solo project.
+
+node:sqlite ships inside Node itself, so none of that applies. The trade-offs
+are that it is a release candidate rather than formally stable in Node, it is
+less proven in production, and the Electron version we choose must bundle a
+Node release that includes it. We accept those because they are modest and
+reversible: storage sits behind the application service's WorkspaceStore
+interface and Drizzle, so moving to better-sqlite3 would mean changing the
+connection code in one package, not the application.
+
+Drizzle's stable release does not yet include a node:sqlite driver (it is in
+the Drizzle 1.0 beta), so the store connects node:sqlite through Drizzle's
+official sqlite-proxy driver until 1.0 is stable.
 
 ## Testing and delivery direction
 
@@ -47,11 +69,12 @@ Working now:
   redacted JSON reports.
 - A shared application service for the saved request library, workflows,
   environments, revision-checked edits, bundle import/export, live run events
-  and run history, currently with in-memory storage.
+  and run history.
+- Durable SQLite storage with committed Drizzle migrations, plus an in-memory
+  store for tests.
 - Jest unit and real HTTP integration tests.
 
-The desktop application, durable SQLite storage and MCP adapter are not
-implemented yet.
+The desktop application and MCP adapter are not implemented yet.
 
 ## Try it
 
@@ -98,6 +121,8 @@ running.
 | npm run format:check  | Check formatting.                                    |
 | npm run schema:export | Regenerate the structural JSON Schema.               |
 | npm run schema:check  | Check that the exported schema is current.           |
+| npm run db:generate   | Generate a migration after changing the DB schema.   |
+| npm run db:check      | Check that committed migrations match the schema.    |
 | npm run check         | Run the complete local verification sequence.        |
 
 Tests run against compiled JavaScript. Coverage is written to coverage/ and
