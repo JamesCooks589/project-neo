@@ -338,4 +338,63 @@ describe('run lifecycle', () => {
       (await serviceError(service.requests.create({ id: 'x' }))).code,
     ).toBe('SERVICE_CLOSED');
   });
+
+  test('a run.started subscriber can see and cancel the run immediately', async () => {
+    const { http, calls } = scriptedTransport();
+    const { service } = await withExample({ http });
+    const seen: { active: string[]; cancelled: boolean }[] = [];
+    service.subscribe((event) => {
+      if (event.type !== 'run.started') return;
+      seen.push({
+        active: service.runs.active().map((run) => run.runId),
+        cancelled: service.runs.cancel(event.run.runId),
+      });
+    });
+    const handle = await service.runs.start({
+      workflowId: 'wf_job_polling',
+      environmentId: 'local',
+    });
+    expect(seen).toEqual([{ active: [handle.runId], cancelled: true }]);
+    expect((await handle.done).status).toBe('cancelled');
+    expect(calls).toHaveLength(0);
+  });
+
+  test('every concurrent close waits for active runs to be stored', async () => {
+    const base = createMemoryStore();
+    let releaseWrite: () => void = () => {};
+    const store: WorkspaceStore = {
+      ...base,
+      runs: {
+        ...base.runs,
+        put: async (record: RunRecord) => {
+          // Hold the final write so shutdown is still in progress.
+          if (record.status !== 'running')
+            await new Promise<void>((resolve) => (releaseWrite = resolve));
+          await base.runs.put(record);
+        },
+      },
+    };
+    const http: HttpTransport = {
+      execute: (_request, signal) =>
+        new Promise((_resolve, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason)),
+        ),
+    };
+    const { service } = await withExample({ store, http });
+    const { runId } = await service.runs.start({
+      workflowId: 'wf_job_polling',
+      environmentId: 'local',
+    });
+
+    const first = service.close();
+    let secondDone = false;
+    const second = service.close().then(() => (secondDone = true));
+    expect(service.close()).toBe(first);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(secondDone).toBe(false);
+
+    releaseWrite();
+    await Promise.all([first, second]);
+    expect((await base.runs.get(runId))?.status).toBe('cancelled');
+  });
 });

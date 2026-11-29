@@ -5,6 +5,8 @@ const { resolve } = require('node:path');
 const builds = [
   'packages/workflow-core/dist',
   'packages/http-adapter/dist',
+  'packages/app-service/dist',
+  'packages/sqlite-store/dist',
   'tools/fixture-api/dist',
   'tools/runner/dist',
 ];

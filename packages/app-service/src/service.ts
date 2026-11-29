@@ -157,11 +157,14 @@ export async function openAppService(
 ): Promise<AppService> {
   const { store } = options;
   const listeners = new Set<(event: ServiceEvent) => void>();
-  const active = new Map<
-    string,
-    { summary: RunSummary; controller: AbortController; done: Promise<unknown> }
-  >();
+  type ActiveRun = {
+    summary: RunSummary;
+    controller: AbortController;
+    done: Promise<unknown>;
+  };
+  const active = new Map<string, ActiveRun>();
   let closed = false;
+  let closing: Promise<void> | undefined;
   let queue: Promise<unknown> = Promise.resolve();
 
   // Every store write goes through this queue, so revision checks and the
@@ -389,6 +392,14 @@ export async function openAppService(
           };
           const { resolveSecret } = options;
 
+          // Register before announcing, so a subscriber reacting to
+          // run.started can already see or cancel the run.
+          const entry: ActiveRun = {
+            summary,
+            controller,
+            done: Promise.resolve(undefined),
+          };
+          active.set(runId, entry);
           emit({ type: 'run.started', run: summary });
           const done = (async (): Promise<RunRecord> => {
             let record: RunRecord;
@@ -436,7 +447,7 @@ export async function openAppService(
           })();
           // Callers may ignore done; storage failures still reach those who await it.
           done.catch(() => undefined);
-          active.set(runId, { summary, controller, done });
+          entry.done = done;
           return { runId, done };
         });
       },
@@ -541,14 +552,17 @@ export async function openAppService(
       return () => listeners.delete(listener);
     },
 
-    async close() {
-      if (closed) return;
-      closed = true;
-      // Later queued writes now fail; let the current one finish registering.
-      await queue;
-      const running = [...active.values()];
-      for (const run of running) run.controller.abort();
-      await Promise.allSettled(running.map((run) => run.done));
+    close() {
+      // Every caller waits for the same shutdown, however many call close.
+      closing ??= (async () => {
+        closed = true;
+        // Later queued writes now fail; let the current one finish registering.
+        await queue;
+        const running = [...active.values()];
+        for (const run of running) run.controller.abort();
+        await Promise.allSettled(running.map((run) => run.done));
+      })();
+      return closing;
     },
   };
   return service;
