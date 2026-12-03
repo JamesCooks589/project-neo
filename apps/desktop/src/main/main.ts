@@ -34,6 +34,19 @@ function createWindow() {
   // The page never navigates or opens windows; links are not followed.
   contents.on('will-navigate', (event) => event.preventDefault());
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // The page refuses to unload while it has unsaved edits; ask the user.
+  contents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(window!, {
+      type: 'warning',
+      title: 'Unsaved changes',
+      message: 'This workflow has unsaved changes.',
+      detail: 'Closing now discards them.',
+      buttons: ['Discard changes', 'Keep editing'],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (choice === 0) event.preventDefault(); // Close anyway.
+  });
   window.once('ready-to-show', () => window?.show());
   window.on('closed', () => (window = undefined));
   void window.loadFile(page);
@@ -56,8 +69,14 @@ async function start() {
 let quitting = false;
 app.on('before-quit', (event) => {
   if (quitting || workspace === undefined) return;
-  // Let active runs be cancelled and stored before the process exits.
   event.preventDefault();
+  // Close the window first: it may keep unsaved edits by refusing, and
+  // closing the last window quits again.
+  if (window !== undefined) {
+    window.close();
+    return;
+  }
+  // Let active runs be cancelled and stored before the process exits.
   quitting = true;
   stopIpc?.();
   void workspace.close().finally(() => app.quit());

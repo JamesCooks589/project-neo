@@ -66,7 +66,9 @@ body {
   color: var(--text);
 }
 button,
-select {
+select,
+input,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -104,31 +106,50 @@ pre {
   color: var(--muted);
 }
 .toolbar select {
-  min-width: 220px;
+  min-width: 160px;
   padding: 5px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface-2);
 }
-.toolbar button {
-  min-width: 96px;
-  padding: 7px 16px;
-  border: 0;
+/* Buttons */
+.toolbar button,
+.inspector button,
+.dialog button {
+  padding: 7px 14px;
+  border: 1px solid var(--border);
   border-radius: 6px;
+  background: var(--surface-2);
   font-weight: 600;
   cursor: pointer;
 }
-.toolbar button.primary {
+.toolbar button {
+  min-width: 72px;
+}
+button.primary {
   background: var(--accent);
+  border-color: var(--accent);
   color: var(--accent-text);
 }
-.toolbar button.danger {
+button.danger {
   background: var(--failed);
+  border-color: var(--failed);
   color: #fff;
 }
-.toolbar button:disabled {
+.inspector button.danger {
+  background: none;
+  color: var(--failed);
+}
+button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+.toolbar .group {
+  display: flex;
+  gap: 4px;
+}
+.toolbar .group button {
+  min-width: 0;
 }
 
 /* Banners */
@@ -144,6 +165,10 @@ pre {
 }
 .banner.warning {
   color: var(--errored);
+}
+.banner.editing {
+  color: var(--muted);
+  font-size: 13px;
 }
 .banner ul {
   margin: 4px 0 0;
@@ -194,6 +219,66 @@ pre {
   opacity: 0;
   pointer-events: none;
 }
+.is-editing .react-flow__handle {
+  opacity: 1;
+  pointer-events: auto;
+  width: 10px;
+  height: 10px;
+  background: var(--surface);
+  border: 2px solid var(--accent);
+}
+.is-editing .react-flow__handle.source {
+  background: var(--accent);
+  cursor: crosshair;
+}
+.is-editing .react-flow__handle.drop-target {
+  inset: 0;
+  width: auto;
+  height: auto;
+  transform: none;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.is-editing .react-flow__handle.drop-target.connectingto.valid {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.handle-label {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.react-flow__handle-right .is-editing .react-flow__handle.drop-target {
+  inset: 0;
+  width: auto;
+  height: auto;
+  transform: none;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.is-editing .react-flow__handle.drop-target.connectingto.valid {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.handle-label {
+  top: -16px;
+  left: 12px;
+  transform: none;
+}
+.is-editing .react-flow__edge {
+  cursor: pointer;
+}
+.react-flow__edge.is-selected .react-flow__edge-path {
+  stroke: var(--text);
+  stroke-width: 3;
+}
 .react-flow__edge.is-taken .react-flow__edge-path {
   stroke: var(--edge-taken);
   stroke-width: 2.5;
@@ -217,7 +302,6 @@ pre {
   border-radius: 8px;
   background: var(--surface);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-  overflow: hidden;
 }
 .step.kind-request {
   border-left-color: var(--accent);
@@ -299,6 +383,11 @@ pre {
 .step.is-skipped {
   opacity: 0.5;
 }
+.step.has-issues,
+.repeat.has-issues {
+  border-color: var(--errored);
+  border-style: dashed;
+}
 .step.is-selected,
 .repeat.is-selected {
   outline: 2px solid var(--text);
@@ -330,6 +419,13 @@ pre {
 }
 .badge.status-skipped {
   background: var(--skipped);
+}
+.badge.start {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.badge.issue {
+  background: var(--errored);
 }
 
 /* Side panel */
@@ -471,4 +567,110 @@ pre {
 .history .muted {
   margin-left: auto;
   font-size: 12px;
+}
+
+/* Inspector */
+.inspector {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  overflow: auto;
+}
+.inspector header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.inspector p {
+  margin: 0;
+}
+.field {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.field input,
+.field select,
+.field textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: 13px;
+}
+.field textarea {
+  resize: vertical;
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 12px;
+}
+.field [aria-invalid='true'] {
+  border-color: var(--failed);
+}
+.field-error {
+  color: var(--failed);
+  font-size: 12px;
+  margin: 0;
+}
+.field.inline {
+  grid-template-columns: 110px 1fr;
+  align-items: center;
+}
+.outputs {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.outputs legend {
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.issue-list {
+  margin: 0;
+  padding: 8px 12px 8px 28px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--errored);
+  font-size: 12px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Dialogs */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 10;
+}
+.dialog {
+  display: grid;
+  gap: 12px;
+  width: min(420px, 90vw);
+  padding: 20px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+.dialog h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.dialog p {
+  margin: 0;
+}
+.dialog .actions {
+  justify-content: flex-end;
 }

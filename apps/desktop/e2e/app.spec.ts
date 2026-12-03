@@ -14,9 +14,10 @@ import { openSqliteStore } from '@project-neo/sqlite-store';
 const main = resolve(__dirname, '../dist/src/main/main.js');
 const screenshots = resolve(__dirname, '../../../test-results/desktop-e2e');
 let userData: string;
+let running: ElectronApplication | undefined;
 
-function launch() {
-  return electron.launch({
+async function launch() {
+  running = await electron.launch({
     // GitHub's Linux runners cannot use Chromium's sandbox helper, and their
     // virtual display has no GPU.
     args: [
@@ -27,12 +28,31 @@ function launch() {
     ],
     env: { ...process.env, NEO_USER_DATA: userData },
   });
+  return running;
 }
 
 test.beforeEach(() => {
   userData = mkdtempSync(join(tmpdir(), 'neo-desktop-'));
 });
-test.afterEach(() => rmSync(userData, { recursive: true, force: true }));
+test.afterEach(async () => {
+  // A failed test leaves its app open, which keeps the profile locked. An
+  // app stuck on a dialog is killed.
+  if (running !== undefined) {
+    const app = running;
+    const closed = app.close().catch(() => undefined);
+    const timeout = new Promise((done) => setTimeout(done, 5000, 'timeout'));
+    if ((await Promise.race([closed, timeout])) === 'timeout')
+      app.process().kill();
+  }
+  running = undefined;
+  // Windows may hold the profile briefly after the process exits.
+  rmSync(userData, {
+    recursive: true,
+    force: true,
+    maxRetries: 10,
+    retryDelay: 200,
+  });
+});
 
 async function closeApp(app: ElectronApplication) {
   await app.close();
@@ -141,4 +161,135 @@ test('loads the trace of a run that finishes immediately', async () => {
     await page.getByRole('tab', { name: 'Events' }).click();
   }
   await closeApp(app);
+});
+
+test('builds a workflow on the board, saves it and runs it', async () => {
+  const app = await launch();
+  const page = await app.firstWindow();
+  await expect(page.getByTestId('node-create_job')).toBeVisible();
+
+  await page.getByRole('button', { name: 'New' }).click();
+  await page.getByRole('dialog').getByLabel('Name').fill('Smoke test');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByTestId('node-passed')).toBeVisible();
+  await expect(page.getByTestId('edit-status')).toContainText('Ready to run');
+
+  // A new condition is not connected yet, so it is flagged.
+  await page.getByLabel('Add step').selectOption('condition');
+  const condition = page.getByTestId('node-condition_1');
+  await expect(condition).toBeVisible();
+  await expect(condition).not.toHaveAttribute('data-issues', '0');
+  await expect(page.getByTestId('edit-status')).toContainText('to fix');
+
+  const inspector = page.getByTestId('inspector');
+  await inspector
+    .getByRole('button', { name: /start the workflow here/i })
+    .click();
+  await inspector.getByLabel('Output true').selectOption('passed');
+  await inspector
+    .getByLabel('Condition')
+    .fill(
+      '{"op":"eq","left":{"kind":"literal","value":1},"right":{"kind":"literal","value":1}}',
+    );
+  await expect(condition).toContainText('1 = 1');
+
+  // Added after the condition, the end step takes its free output.
+  await page.getByLabel('Add step').selectOption('end');
+  await expect(page.getByTestId('node-end_1')).toBeVisible();
+  await inspector.getByLabel('Outcome').selectOption('failed');
+  await inspector.getByLabel('Name').fill('Never');
+  await expect(page.getByTestId('node-end_1')).toContainText('Never');
+  await expect(page.getByTestId('edit-status')).toContainText('Ready to run');
+  await expect(condition).toHaveAttribute('data-issues', '0');
+  await capture(page, 'editing.png');
+
+  // Typing the name is one undo step.
+  await page.getByTestId('node-passed').click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByTestId('node-end_1')).not.toContainText('Never');
+  await page.getByRole('button', { name: 'Redo' }).click();
+  await expect(page.getByTestId('node-end_1')).toContainText('Never');
+
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('combobox').first()).toContainText(
+    'Smoke test (rev 2)',
+  );
+
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('run-status')).toHaveText('passed');
+  await expect(page.getByTestId('node-end_1')).toHaveAttribute(
+    'data-status',
+    'skipped',
+  );
+  await capture(page, 'edited-run.png');
+  await closeApp(app);
+});
+
+test('connects steps by dragging and deletes a connection', async () => {
+  const app = await launch();
+  const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'New' }).click();
+  await page.getByRole('dialog').getByLabel('Name').fill('Drag test');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await page.getByLabel('Add step').selectOption('assert');
+  await page
+    .getByTestId('inspector')
+    .getByRole('button', { name: /start/i })
+    .click();
+
+  // Drag from the output and drop anywhere on the other step.
+  await page.getByTestId('port-assert_1-pass').hover();
+  await page.mouse.down();
+  const target = (await page.getByTestId('node-passed').boundingBox())!;
+  await page.mouse.move(
+    target.x + target.width / 2,
+    target.y + target.height / 2,
+    {
+      steps: 10,
+    },
+  );
+  await page.mouse.up();
+  await expect(
+    page.getByTestId('inspector').getByLabel('Output pass'),
+  ).toHaveValue('passed');
+  await expect(page.getByTestId('edit-status')).toContainText('Ready to run');
+
+  // The connection runs straight down, between the two steps.
+  const from = (await page.getByTestId('node-assert_1').boundingBox())!;
+  const to = (await page.getByTestId('node-passed').boundingBox())!;
+  await page.mouse.click(
+    from.x + from.width / 2,
+    (from.y + from.height + to.y) / 2,
+  );
+  await expect(page.getByTestId('inspector')).toContainText('Connection');
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.react-flow__edge')).toHaveCount(0);
+  await expect(page.getByTestId('edit-status')).toContainText('to fix');
+
+  // Closing with unsaved changes asks first. The native dialog is answered
+  // by replacing it: first "Keep editing", then "Discard changes".
+  const answer = (choice: number) =>
+    app.evaluate(({ dialog }, value) => {
+      const asked = globalThis as { asked?: number };
+      asked.asked = 0;
+      dialog.showMessageBoxSync = () => {
+        asked.asked! += 1;
+        return value;
+      };
+    }, choice);
+  await answer(1);
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.close(),
+  );
+  await expect
+    .poll(() => app.evaluate(() => (globalThis as { asked?: number }).asked))
+    .toBe(1);
+  await expect(page.getByTestId('edit-status')).toContainText('Unsaved');
+
+  await answer(0);
+  const exited = app.waitForEvent('close');
+  await app.evaluate(({ app: electronApp }) => electronApp.quit());
+  await exited;
+  running = undefined;
 });

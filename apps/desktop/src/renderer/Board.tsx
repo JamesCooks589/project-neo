@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { type CSSProperties, useEffect, useMemo } from 'react';
 import {
   Background,
   Controls,
@@ -13,10 +13,12 @@ import {
 } from '@xyflow/react';
 import type {
   RequestDefinition,
+  ValidationIssue,
   Workflow,
   WorkflowNode,
 } from '@project-neo/workflow-core';
 import { describeNode, nodeKindLabels } from '../shared/describe';
+import { canConnect, outputPorts } from '../shared/edit';
 import { type FlowDirection, layoutWorkflow } from '../shared/layout';
 import type { NodeRunState, RunView } from '../shared/run-state';
 
@@ -26,6 +28,9 @@ type StepData = {
   request: RequestDefinition | undefined;
   state: NodeRunState | undefined;
   selected: boolean;
+  editing: boolean;
+  entry: boolean;
+  issues: ValidationIssue[];
 };
 type StepNode = Node<StepData, 'step' | 'repeat'>;
 
@@ -33,6 +38,15 @@ const entry = (direction: FlowDirection) =>
   direction === 'down' ? Position.Top : Position.Left;
 const exit = (direction: FlowDirection) =>
   direction === 'down' ? Position.Bottom : Position.Right;
+
+/** Drafts may hold settings that are not valid yet; never let them crash. */
+function summary(node: WorkflowNode, request?: RequestDefinition) {
+  try {
+    return describeNode(node, request);
+  } catch {
+    return 'Settings need attention';
+  }
+}
 
 function StatusBadge({ state }: { state: NodeRunState | undefined }) {
   if (state === undefined) return null;
@@ -44,51 +58,119 @@ function StatusBadge({ state }: { state: NodeRunState | undefined }) {
   );
 }
 
+function Markers({ data }: { data: StepData }) {
+  return (
+    <>
+      {data.editing && data.entry ? (
+        <span className="badge start" title="Runs start here">
+          start
+        </span>
+      ) : null}
+      {data.issues.length === 0 ? null : (
+        <span
+          className="badge issue"
+          title={data.issues.map((issue) => issue.message).join('\n')}
+        >
+          {data.issues.length} issue{data.issues.length === 1 ? '' : 's'}
+        </span>
+      )}
+    </>
+  );
+}
+
+/**
+ * The target handle. While editing it covers the whole step, so a connection
+ * can be dropped anywhere on it; it never starts a connection, so clicks
+ * still select the step.
+ */
+function DropTarget({ direction }: { direction: FlowDirection }) {
+  return (
+    <Handle
+      type="target"
+      className="drop-target"
+      position={entry(direction)}
+      isConnectableStart={false}
+    />
+  );
+}
+
+/** One source handle per output port, spread along the step's exit side. */
+function Ports({ data }: { data: StepData }) {
+  const ports = outputPorts[data.node.type];
+  return ports.map((port, index) => {
+    const offset = ((index + 1) / (ports.length + 1)) * 100 + '%';
+    const style: CSSProperties =
+      data.direction === 'down' ? { left: offset } : { top: offset };
+    return (
+      <Handle
+        key={port}
+        id={port}
+        type="source"
+        position={exit(data.direction)}
+        style={style}
+        title={'Drag to connect "' + port + '"'}
+        data-testid={'port-' + data.node.id + '-' + port}
+      >
+        {data.editing ? <span className="handle-label">{port}</span> : null}
+      </Handle>
+    );
+  });
+}
+
+function classes(data: StepData, base: string) {
+  const status = data.state?.status ?? 'idle';
+  return (
+    base +
+    ' is-' +
+    status +
+    (data.selected ? ' is-selected' : '') +
+    (data.issues.length > 0 ? ' has-issues' : '')
+  );
+}
+
 function StepCard({ id, data }: NodeProps<StepNode>) {
   const { node, request, state } = data;
-  const status = state?.status ?? 'idle';
   return (
     <div
-      className={
+      className={classes(
+        data,
         'step kind-' +
-        node.type +
-        (node.type === 'end' ? ' outcome-' + node.outcome : '') +
-        ' is-' +
-        status +
-        (data.selected ? ' is-selected' : '')
-      }
+          node.type +
+          (node.type === 'end' ? ' outcome-' + node.outcome : ''),
+      )}
       data-testid={'node-' + id}
-      data-status={status}
+      data-status={state?.status ?? 'idle'}
+      data-issues={data.issues.length}
     >
-      <Handle type="target" position={entry(data.direction)} />
+      <DropTarget direction={data.direction} />
       <div className="step-head">
         <span className="kind">{nodeKindLabels[node.type]}</span>
+        <Markers data={data} />
         <StatusBadge state={state} />
       </div>
       <div className="step-title" title={id}>
         {node.name ?? id}
       </div>
-      <div className="step-detail">{describeNode(node, request)}</div>
-      {node.type === 'end' || node.type === 'return' ? null : (
-        <Handle type="source" position={exit(data.direction)} />
-      )}
+      <div className="step-detail">{summary(node, request)}</div>
+      <Ports data={data} />
     </div>
   );
 }
 
 function RepeatGroup({ id, data }: NodeProps<StepNode>) {
   const { node, state } = data;
-  const status = state?.status ?? 'idle';
   return (
     <div
-      className={'repeat is-' + status + (data.selected ? ' is-selected' : '')}
+      className={classes(data, 'repeat')}
       data-testid={'node-' + id}
-      data-status={status}
+      data-status={state?.status ?? 'idle'}
+      data-issues={data.issues.length}
     >
-      <Handle type="target" position={entry(data.direction)} />
+      <DropTarget direction={data.direction} />
       <div className="repeat-head">
         <span className="kind">Repeat</span>
         <span className="repeat-title">{node.name ?? id}</span>
+        <Markers data={data} />
         {state?.iteration === undefined ? null : (
           <span className="badge status-running" data-testid="iteration">
             iteration {state.iteration}/{state.maxIterations ?? '?'}
@@ -96,8 +178,8 @@ function RepeatGroup({ id, data }: NodeProps<StepNode>) {
         )}
         <StatusBadge state={state} />
       </div>
-      <div className="repeat-detail">{describeNode(node)}</div>
-      <Handle type="source" position={exit(data.direction)} />
+      <div className="repeat-detail">{summary(node)}</div>
+      <Ports data={data} />
     </div>
   );
 }
@@ -124,24 +206,48 @@ function FitToLayout({ width, height }: { width: number; height: number }) {
   return null;
 }
 
+export interface EdgeRef {
+  from: string;
+  port: string;
+  to: string;
+}
+
+const noIssues: ValidationIssue[] = [];
+
 export function Board({
   workflow,
   requests,
   view,
   selectedNodeId,
   onSelectNode,
+  editing = false,
+  issues,
+  selectedEdgeId,
+  onSelectEdge,
+  onConnect,
 }: {
   workflow: Workflow;
   requests: RequestDefinition[];
   view: RunView | undefined;
   selectedNodeId: string | undefined;
   onSelectNode(id: string | undefined): void;
+  editing?: boolean;
+  issues?: Map<string, ValidationIssue[]>;
+  selectedEdgeId?: string | undefined;
+  onSelectEdge?(edge: (EdgeRef & { id: string }) | undefined): void;
+  onConnect?(edge: EdgeRef): void;
 }) {
   const layout = useMemo(() => layoutWorkflow(workflow), [workflow]);
   const byId = useMemo(
     () => new Map(requests.map((request) => [request.id, request])),
     [requests],
   );
+  const entries = useMemo(() => {
+    const ids = new Set([workflow.entryNodeId]);
+    for (const item of layout.nodes)
+      if (item.node.type === 'repeat') ids.add(item.node.body.entryNodeId);
+    return ids;
+  }, [workflow, layout]);
 
   const nodes: StepNode[] = layout.nodes.map((item) => ({
     id: item.id,
@@ -153,7 +259,7 @@ export function Board({
       ? {}
       : { parentId: item.parentId, extent: 'parent' as const }),
     draggable: false,
-    connectable: false,
+    connectable: editing,
     data: {
       node: item.node,
       direction: item.direction,
@@ -163,39 +269,77 @@ export function Board({
           : undefined,
       state: view?.nodes[item.id],
       selected: item.id === selectedNodeId,
+      editing,
+      entry: entries.has(item.id),
+      issues: issues?.get(item.id) ?? noIssues,
     },
   }));
 
   const running = view?.status === 'running';
   const edges: Edge[] = layout.edges.map((edge) => {
     const taken = view?.takenEdges.includes(edge.id) ?? false;
+    const selected = editing && edge.id === selectedEdgeId;
     return {
       id: edge.id,
       source: edge.source,
+      sourceHandle: edge.port,
       target: edge.target,
-      label: edge.port,
-      className: taken ? 'is-taken' : view === undefined ? '' : 'is-untaken',
+      // While editing, the output handles carry the port names instead.
+      ...(editing ? {} : { label: edge.port }),
+      className:
+        (taken ? 'is-taken' : view === undefined ? '' : 'is-untaken') +
+        (selected ? ' is-selected' : ''),
       animated: taken && running,
       // Keep edges inside repeat groups above the group's background.
       zIndex: 1,
       markerEnd: { type: MarkerType.ArrowClosed },
-      selectable: false,
+      selectable: editing,
+      data: { from: edge.source, port: edge.port, to: edge.target },
     };
   });
 
   return (
     <ReactFlow
+      className={editing ? 'is-editing' : ''}
       nodes={nodes}
       edges={edges}
       nodeTypes={nodeTypes}
       minZoom={0.2}
       nodesDraggable={false}
-      nodesConnectable={false}
+      nodesConnectable={editing}
       edgesFocusable={false}
-      onNodeClick={(_event, node) =>
-        onSelectNode(node.id === selectedNodeId ? undefined : node.id)
+      deleteKeyCode={null}
+      isValidConnection={(connection) =>
+        connection.sourceHandle != null &&
+        canConnect(
+          workflow,
+          connection.source,
+          connection.sourceHandle,
+          connection.target,
+        )
       }
-      onPaneClick={() => onSelectNode(undefined)}
+      onConnect={(connection) => {
+        if (connection.sourceHandle == null) return;
+        onConnect?.({
+          from: connection.source,
+          port: connection.sourceHandle,
+          to: connection.target,
+        });
+      }}
+      onNodeClick={(_event, node) =>
+        onSelectNode(
+          node.id === selectedNodeId && !editing ? undefined : node.id,
+        )
+      }
+      onEdgeClick={(_event, edge) => {
+        if (!editing) return;
+        const ref = edge.data as unknown as EdgeRef;
+        onSelectEdge?.({ id: edge.id, ...ref });
+      }}
+      onPaneClick={() => {
+        onSelectNode(undefined);
+        onSelectEdge?.(undefined);
+      }}
       proOptions={{ hideAttribution: true }}
     >
       <FitToLayout width={layout.width} height={layout.height} />

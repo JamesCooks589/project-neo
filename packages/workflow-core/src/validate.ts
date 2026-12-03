@@ -42,7 +42,8 @@ interface ValueContext {
   requireEnvironment?: boolean;
 }
 
-const ports: Record<WorkflowNode['type'], readonly string[]> = {
+/** The output ports each node type exposes; each must lead somewhere. */
+export const outputPorts: Record<WorkflowNode['type'], readonly string[]> = {
   request: ['response'],
   condition: ['true', 'false'],
   assert: ['pass'],
@@ -172,7 +173,7 @@ export function validateWorkflowBundle(input: unknown): ValidationResult {
         );
         return;
       }
-      if (!ports[source.node.type].includes(edge.port)) {
+      if (!outputPorts[source.node.type].includes(edge.port)) {
         issue(
           'INVALID_PORT',
           'This node does not expose the selected output port.',
@@ -196,7 +197,7 @@ export function validateWorkflowBundle(input: unknown): ValidationResult {
       incoming.get(edge.to)!.push(edge.from);
     });
     for (const { node, path: nodePath } of nodes.values()) {
-      for (const port of ports[node.type]) {
+      for (const port of outputPorts[node.type]) {
         if (!connections.get(node.id)!.has(port)) {
           issue(
             'MISSING_CONNECTION',
