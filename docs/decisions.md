@@ -31,8 +31,8 @@ normal user cache.
 ## Still open
 
 Electron packaging targets, MCP process bridge, editor design,
-final branding and release policy remain open. The desktop application and
-MCP integration are not implemented yet.
+final branding and release policy remain open. Board editing, packaged
+installers and MCP integration are not implemented yet.
 
 ## 2026-11-14: headless execution and fixture
 
@@ -111,3 +111,31 @@ MCP integration are not implemented yet.
   development-server advisory. drizzle-kit never starts that server, but an
   npm override pins esbuild 0.25.12 for @esbuild-kit/core-utils so both audits
   stay clean. Remove it when drizzle-kit drops @esbuild-kit.
+
+## 2026-11-30: desktop shell
+
+- **Versions:** Electron 45.5 (bundling Node 24.22.3), React 19 and React Flow 13. node:sqlite was confirmed to work in Electron 45's main process before
+  building on it.
+- **Process boundary:** The application service, SQLite store, HTTP client
+  and demo API run in the main process. The renderer reaches the service only
+  through one allow-listed IPC channel exposed by a sandboxed preload, with
+  context isolation on and Node integration off. Calls from any frame other
+  than the app's own page are refused. Errors cross IPC as data so their codes
+  and validation issues survive.
+- **Hardening:** A strict Content Security Policy, no navigation, no new
+  windows and all permission requests denied.
+- **Build:** tsc compiles main and preload to CommonJS; Vite 8 bundles the
+  renderer. The window loads built files; there is no dev server yet.
+- **Board:** Read-only for this milestone. A small built-in layered layout
+  replaces a layout library: the main flow runs top to bottom and each repeat
+  body runs left to right inside its group. Run state is derived from the same
+  engine events that are streamed live and stored, so live and historical runs
+  render identically. Known limitation: long edges that skip a layer can cross
+  other nodes.
+- **Demo API:** The app starts the local fixture (port 4317, or any free port)
+  and keeps a demo environment pointed at it, so the example runs with no
+  setup. It is a demonstration aid and will become optional.
+- **Testing:** Pure board logic is unit-tested with Jest. Playwright drives
+  the real Electron app on Windows and Linux (under xvfb, without Chromium's
+  sandbox helper, which GitHub's Linux runners cannot use), including a
+  restart to check stored history. CI now also runs the migration check.

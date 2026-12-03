@@ -8,12 +8,15 @@ module.exports = {
     '<rootDir>/packages/sqlite-store/dist/test',
     '<rootDir>/tools/fixture-api/dist/test',
     '<rootDir>/tools/runner/dist/test',
+    '<rootDir>/apps/desktop/dist/test',
   ],
   testMatch: ['**/*.test.js'],
   transform: {},
   collectCoverageFrom: [
     'packages/*/dist/src/**/*.js',
     'tools/*/dist/src/**/*.js',
+    // Desktop main/preload code is covered by the Playwright tests instead.
+    'apps/desktop/dist/src/shared/**/*.js',
     '!**/cli.js',
   ],
   coverageDirectory: 'coverage',

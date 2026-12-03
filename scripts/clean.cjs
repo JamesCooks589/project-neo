@@ -9,6 +9,7 @@ const builds = [
   'packages/sqlite-store/dist',
   'tools/fixture-api/dist',
   'tools/runner/dist',
+  'apps/desktop/dist',
 ];
 const paths = process.argv.includes('--build-only')
   ? builds

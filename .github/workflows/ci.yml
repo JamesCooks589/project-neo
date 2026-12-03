@@ -47,6 +47,14 @@ jobs:
         run: npm run schema:check
       - name: Run the local HTTP demo
         run: npm run demo -- --interval-ms 0 --report test-results/demo-run.json
+      - name: Check database migrations
+        run: npm run db:check
+      - name: Test the desktop app (Linux, virtual display)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run test:e2e
+      - name: Test the desktop app
+        if: runner.os != 'Linux'
+        run: npm run test:e2e
       - name: Save test and coverage reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

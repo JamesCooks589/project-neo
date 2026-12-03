@@ -1,0 +1,48 @@
+import type { ServiceEvent } from '@project-neo/app-service';
+import type { ValidationIssue } from '@project-neo/workflow-core';
+import type { ApiMethod, DesktopApi, PreloadBridge } from '../shared/api';
+
+declare global {
+  interface Window {
+    neo: PreloadBridge;
+  }
+}
+
+/** A failed service call, with its code and any validation issues. */
+export class ApiCallError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly issues: ValidationIssue[],
+  ) {
+    super(message);
+    this.name = 'ApiCallError';
+  }
+}
+
+function method<K extends ApiMethod>(name: K) {
+  return (async (...args: unknown[]) => {
+    const result = await window.neo.invoke(name, args);
+    if (result.ok) return result.value;
+    throw new ApiCallError(
+      result.error.code,
+      result.error.message,
+      result.error.issues,
+    );
+  }) as DesktopApi[K];
+}
+
+export const api: DesktopApi = {
+  listWorkflows: method('listWorkflows'),
+  getBundle: method('getBundle'),
+  validateWorkflow: method('validateWorkflow'),
+  listEnvironments: method('listEnvironments'),
+  startRun: method('startRun'),
+  cancelRun: method('cancelRun'),
+  listRuns: method('listRuns'),
+  getRun: method('getRun'),
+};
+
+export function onServiceEvent(listener: (event: ServiceEvent) => void) {
+  return window.neo.onEvent(listener);
+}
