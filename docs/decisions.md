@@ -30,9 +30,9 @@ normal user cache.
 
 ## Still open
 
-Electron packaging targets, MCP process bridge, editor design,
-final branding and release policy remain open. Board editing, packaged
-installers and MCP integration are not implemented yet.
+Electron packaging targets, MCP process bridge, final branding and release
+policy remain open. Request editing in the app, packaged installers and MCP
+integration are not implemented yet.
 
 ## 2026-11-14: headless execution and fixture
 
@@ -139,3 +139,36 @@ installers and MCP integration are not implemented yet.
   the real Electron app on Windows and Linux (under xvfb, without Chromium's
   sandbox helper, which GitHub's Linux runners cannot use), including a
   restart to check stored history. CI now also runs the migration check.
+
+## 2026-12-03: board editing
+
+- **Layout stays automatic:** Editing changes a workflow's structure, not
+  positions. The board keeps its computed layout, so the contract gains no
+  coordinates and a workflow written by hand, by the editor or by an AI client
+  looks the same. Steps cannot be dragged around.
+- **Drafts:** Editing works on a draft in the window. Save stores it as the
+  next revision through the existing revision-checked update; Discard returns
+  to the saved revision. Runs always use the saved revision, so Run is hidden
+  while editing. A draft may be unfinished, as saving checks structure only.
+- **Live checks:** Each change is validated against the saved library through
+  a new service call, workflows.check, which runs the same checks as validate
+  on an unsaved workflow without storing it. Issues are placed on the step
+  they concern, from their node ID or bundle path.
+- **Editing tools:** Steps are added with placeholder settings after the
+  selected step, taking its first free output. Outputs are connected by
+  dragging to anywhere on another step, or from the inspector. The editor
+  refuses connections across graphs, to unknown ports and back to an earlier
+  step; loops use repeat steps. Only step types valid in the graph are
+  offered (no end in a repeat body, no return or nested repeat outside it).
+  Undo and redo cover every change; typing in one field undoes as one step.
+- **Inspector forms:** Names, saved requests, outcomes and numbers have form
+  fields. Predicates, bindings and returned values are edited as JSON for now,
+  applied only once the text parses; a structured predicate builder can
+  replace them later. Step IDs cannot be renamed yet, because references to a
+  step's output would need rewriting.
+- **Conflicts:** Saving after the workflow changed elsewhere fails with
+  REVISION_CONFLICT and offers to discard and load the newer revision. A draft
+  without changes follows the newer revision automatically.
+- **Unsaved changes:** Closing the window with unsaved changes asks first.
+  Quitting closes the window before shutting the service down, so choosing to
+  keep editing leaves the app fully working.

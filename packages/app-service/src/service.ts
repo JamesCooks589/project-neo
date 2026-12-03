@@ -113,6 +113,11 @@ export interface AppService {
   workflows: DefinitionApi<Workflow> & {
     /** Full graph, reference and type checks against the current library. */
     validate(id: string): Promise<ValidationIssue[]>;
+    /**
+     * The same checks for an unsaved workflow, such as an editor's draft.
+     * Nothing is stored. Issue paths are bundle paths, as from validate.
+     */
+    check(input: unknown): Promise<ValidationIssue[]>;
   };
   environments: DefinitionApi<Environment>;
   runs: {
@@ -292,11 +297,12 @@ export async function openAppService(
   }
 
   async function assemble(workflowId: string): Promise<WorkflowBundle> {
-    const workflow = await required(
-      store.workflows.get(workflowId),
-      'workflow',
-      workflowId,
+    return withRequests(
+      await required(store.workflows.get(workflowId), 'workflow', workflowId),
     );
+  }
+
+  async function withRequests(workflow: Workflow): Promise<WorkflowBundle> {
     const requests: RequestDefinition[] = [];
     // Missing requests are left for validation to report as UNKNOWN_REQUEST.
     for (const id of [...referencedRequestIds(workflow)].sort()) {
@@ -352,6 +358,24 @@ export async function openAppService(
       ...definitions('workflow', store.workflows),
       async validate(id) {
         const validation = validateWorkflowBundle(await assemble(id));
+        return validation.ok ? [] : validation.errors;
+      },
+      async check(input) {
+        let workflow: Workflow;
+        try {
+          workflow = parseDefinition('workflow', input, 1);
+        } catch (error) {
+          if (!(error instanceof ServiceError)) throw error;
+          const issues =
+            error.issues.length > 0
+              ? error.issues
+              : [{ code: 'SCHEMA_ERROR', message: error.message, path: [] }];
+          return issues.map((issue) => ({
+            ...issue,
+            path: ['workflow', ...issue.path],
+          }));
+        }
+        const validation = validateWorkflowBundle(await withRequests(workflow));
         return validation.ok ? [] : validation.errors;
       },
     },

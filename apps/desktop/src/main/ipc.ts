@@ -17,8 +17,14 @@ type Handlers = {
 function handlers(service: AppService): Handlers {
   return {
     listWorkflows: () => service.workflows.list(),
-    getBundle: (workflowId) => service.exportBundle(workflowId),
+    listRequests: () => service.requests.list(),
     validateWorkflow: (workflowId) => service.workflows.validate(workflowId),
+    checkWorkflow: (workflow) => service.workflows.check(workflow),
+    createWorkflow: (workflow) => service.workflows.create(workflow),
+    saveWorkflow: (workflow, expectedRevision) =>
+      service.workflows.update(workflow, expectedRevision),
+    deleteWorkflow: (workflowId, expectedRevision) =>
+      service.workflows.delete(workflowId, expectedRevision),
     listEnvironments: () => service.environments.list(),
     startRun: async (options) => {
       const { runId } = await service.runs.start(options);

@@ -151,6 +151,43 @@ describe('saved definitions', () => {
     expect(blocked.issues).toEqual(issues);
     expect(await service.runs.list()).toEqual([]);
   });
+
+  test('checks an unsaved draft against the library without storing it', async () => {
+    const { service, events } = await withExample();
+    const workflow = await service.workflows.get('wf_job_polling');
+    expect(await service.workflows.check(workflow)).toEqual([]);
+
+    const missingRequest = structuredClone(workflow);
+    const create = missingRequest.nodes.find(
+      (node) => node.id === 'create_job',
+    )!;
+    if (create.type === 'request') create.requestRef.id = 'req_missing';
+    const issues = await service.workflows.check(missingRequest);
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        code: 'UNKNOWN_REQUEST',
+        nodeId: 'create_job',
+      }),
+    );
+    expect(issues[0]?.path[0]).toBe('workflow');
+
+    // Structural problems come back as issues too, with bundle paths.
+    const broken = { ...workflow, limits: { maxRunDurationMs: -1 } };
+    const structural = await service.workflows.check(broken);
+    expect(structural.every((issue) => issue.code === 'SCHEMA_ERROR')).toBe(
+      true,
+    );
+    expect(structural.map((issue) => issue.path.slice(0, 2))).toContainEqual([
+      'workflow',
+      'limits',
+    ]);
+    expect(await service.workflows.check('not a workflow')).toEqual([
+      expect.objectContaining({ code: 'SCHEMA_ERROR', path: ['workflow'] }),
+    ]);
+
+    expect((await service.workflows.get('wf_job_polling')).revision).toBe(1);
+    expect(events).toEqual([]);
+  });
 });
 
 describe('bundle import and export', () => {

@@ -35,7 +35,7 @@ const record = await run.done;
 | Area         | Operations                                                                 |
 | ------------ | -------------------------------------------------------------------------- |
 | requests     | list, get, create, update, delete                                          |
-| workflows    | the same, plus validate                                                    |
+| workflows    | the same, plus validate and check                                          |
 | environments | the same; named sets of non-secret values                                  |
 | runs         | start, cancel, active, list (newest first), get                            |
 | bundles      | importBundle, exportBundle                                                 |
@@ -49,7 +49,8 @@ const record = await run.done;
   so of two edits made from the same revision exactly one wins.
 - **Drafts:** Saving checks structure only, so an unfinished workflow can be
   saved. workflows.validate returns graph, reference and type issues against
-  the current library. Starting or exporting a workflow requires it to be valid
+  the current library; workflows.check does the same for an unsaved workflow,
+  such as an editor's draft, without storing it. Starting or exporting a workflow requires it to be valid
   (NOT_RUNNABLE otherwise, with the issues attached).
 - **References:** A saved request used by any workflow, including inside a
   repeat body, can't be deleted (IN_USE, details list the workflows).

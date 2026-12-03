@@ -74,13 +74,15 @@ Working now:
 - Durable SQLite storage with committed Drizzle migrations, plus an in-memory
   store for tests.
 - A desktop app (Electron, React and React Flow) that shows a workflow on a
-  read-only board, runs it, animates progress live and keeps a browsable run
-  history with a per-invocation trace.
+  board, runs it, animates progress live and keeps a browsable run history
+  with a per-invocation trace.
+- Workflow editing on the board: create workflows, add, connect and configure
+  steps, with live validation on each step, undo and revision-checked saves.
 - Jest unit and real HTTP integration tests, and Playwright tests of the
   desktop app.
 
-Editing on the board, packaged installers and the MCP adapter are not
-implemented yet.
+Editing saved requests in the app, packaged installers and the MCP adapter
+are not implemented yet.
 
 ## Try it
 

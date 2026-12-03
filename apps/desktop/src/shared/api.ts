@@ -7,9 +7,9 @@ import type {
   StartRunOptions,
 } from '@project-neo/app-service';
 import type {
+  RequestDefinition,
   ValidationIssue,
   Workflow,
-  WorkflowBundle,
 } from '@project-neo/workflow-core';
 
 /** IPC channel names. The sandboxed preload repeats these literally. */
@@ -21,9 +21,14 @@ export const channels = {
 /** What the renderer can ask of the application service. */
 export interface DesktopApi {
   listWorkflows(): Promise<Workflow[]>;
-  /** The workflow with its saved requests. Fails with NOT_RUNNABLE if invalid. */
-  getBundle(workflowId: string): Promise<WorkflowBundle>;
+  listRequests(): Promise<RequestDefinition[]>;
   validateWorkflow(workflowId: string): Promise<ValidationIssue[]>;
+  /** Validates an unsaved draft against the saved library. */
+  checkWorkflow(workflow: Workflow): Promise<ValidationIssue[]>;
+  createWorkflow(workflow: Workflow): Promise<Workflow>;
+  /** Fails with REVISION_CONFLICT if the workflow was saved since. */
+  saveWorkflow(workflow: Workflow, expectedRevision: number): Promise<Workflow>;
+  deleteWorkflow(workflowId: string, expectedRevision: number): Promise<void>;
   listEnvironments(): Promise<Environment[]>;
   startRun(options: StartRunOptions): Promise<{ runId: string }>;
   cancelRun(runId: string): Promise<boolean>;
@@ -35,8 +40,12 @@ export type ApiMethod = keyof DesktopApi;
 
 export const apiMethods: readonly ApiMethod[] = [
   'listWorkflows',
-  'getBundle',
+  'listRequests',
   'validateWorkflow',
+  'checkWorkflow',
+  'createWorkflow',
+  'saveWorkflow',
+  'deleteWorkflow',
   'listEnvironments',
   'startRun',
   'cancelRun',
