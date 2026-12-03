@@ -31,6 +31,7 @@ import {
   settle,
   startEditing,
   undo,
+  workflowAfterReload,
 } from '../shared/history';
 import { groupIssues } from '../shared/issues';
 import {
@@ -78,6 +79,9 @@ export function App() {
   const [dialog, setDialog] = useState<'new' | 'delete'>();
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
+  // Library reloads read the editor without being recreated.
+  const editorRef = useRef(editor);
+  editorRef.current = editor;
 
   // Event handlers read the shown workflow without resubscribing.
   const shownWorkflow = useRef(workflowId);
@@ -123,9 +127,11 @@ export function App() {
     setEnvironments(nextEnvironments);
     setRequests(nextRequests);
     setWorkflowId((id) =>
-      id !== undefined && nextWorkflows.some((item) => item.id === id)
-        ? id
-        : nextWorkflows[0]?.id,
+      workflowAfterReload(
+        id,
+        nextWorkflows.map((item) => item.id),
+        editorRef.current,
+      ),
     );
     setEnvironmentId((id) =>
       id !== undefined && nextEnvironments.some((item) => item.id === id)
@@ -194,7 +200,8 @@ export function App() {
         .catch((failure: unknown) => setError(message(failure)));
     }, 150);
     return () => clearTimeout(timer);
-  }, [draft, loads]);
+    // Saved requests are part of the check, so their changes re-run it.
+  }, [draft, requests, loads]);
 
   // A clean draft follows saves made elsewhere; a dirty one is flagged.
   useEffect(() => {
@@ -304,7 +311,11 @@ export function App() {
     setError(undefined);
     const sent = editor.present;
     try {
-      const saved = await api.saveWorkflow(sent, editor.base.revision);
+      // A workflow deleted elsewhere while being edited is saved anew.
+      const saved =
+        workflow === undefined
+          ? await api.createWorkflow(sent)
+          : await api.saveWorkflow(sent, editor.base.revision);
       setConflict(false);
       // Keep editing, and undo history, from the saved revision. Changes made
       // while saving stay unsaved.
@@ -332,9 +343,14 @@ export function App() {
   }
 
   function discard() {
-    if (workflow === undefined) return;
     setConflict(false);
-    setEditor(startEditing(workflow));
+    if (workflow !== undefined) {
+      setEditor(startEditing(workflow));
+      return;
+    }
+    // The workflow was deleted elsewhere; leave it.
+    setEditor(undefined);
+    setWorkflowId(workflows[0]?.id);
   }
 
   function deleteSelection() {
@@ -549,6 +565,15 @@ export function App() {
           </button>
         </div>
       ) : null}
+      {editing && workflow === undefined && !saving ? (
+        <div className="banner error" role="alert" data-testid="deleted">
+          This workflow was deleted elsewhere. Save to create it again with your
+          changes, or discard them.
+          <button type="button" onClick={discard}>
+            Discard my changes
+          </button>
+        </div>
+      ) : null}
       {editing || issues.length === 0 ? null : (
         <div className="banner warning" data-testid="issues">
           <strong>This workflow can’t run yet:</strong>
@@ -660,6 +685,7 @@ export function App() {
             setDialog(undefined);
             setEditor(undefined);
             setWorkflowId(undefined);
+            await loadLibrary();
           }}
         />
       ) : null}

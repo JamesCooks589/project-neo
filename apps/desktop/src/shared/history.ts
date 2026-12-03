@@ -84,3 +84,18 @@ export function settle(history: EditHistory): EditHistory {
 export function isDirty(history: EditHistory) {
   return !sameWorkflow(history.present, history.base);
 }
+
+/**
+ * The workflow to show after the library reloads. A workflow deleted
+ * elsewhere stays selected while it has unsaved edits, so they are not lost.
+ */
+export function workflowAfterReload(
+  current: string | undefined,
+  ids: string[],
+  editor: EditHistory | undefined,
+): string | undefined {
+  if (current !== undefined && ids.includes(current)) return current;
+  if (current !== undefined && editor?.base.id === current && isDirty(editor))
+    return current;
+  return ids[0];
+}
