@@ -15,6 +15,7 @@ import {
   type RunView,
   viewFromRecord,
 } from '../shared/run-state';
+import { createLatest, routeRunEvent } from '../shared/follow';
 import { ApiCallError, api, onServiceEvent } from './api';
 import { Board } from './Board';
 import { Panel, type PanelTab } from './Panel';
@@ -38,17 +39,32 @@ export function App() {
   const [error, setError] = useState<string>();
   const [starting, setStarting] = useState(false);
 
-  // Event handlers read the latest selection without resubscribing.
-  const current = useRef({ workflowId, runId: view?.runId });
-  current.current = { workflowId, runId: view?.runId };
+  // Event handlers read the shown workflow without resubscribing.
+  const shownWorkflow = useRef(workflowId);
+  shownWorkflow.current = workflowId;
+  // The run on screen, updated as soon as events arrive rather than on render.
+  const followed = useRef<string | undefined>(undefined);
+  // Each kind of load ignores responses that a newer request has superseded.
+  const loads = useRef({
+    library: createLatest(),
+    workflow: createLatest(),
+    run: createLatest(),
+  }).current;
+  const {
+    library: libraryLoads,
+    workflow: workflowLoads,
+    run: runLoads,
+  } = loads;
 
   const workflow = workflows.find((item) => item.id === workflowId);
 
   const loadLibrary = useCallback(async () => {
+    const isCurrent = libraryLoads.begin();
     const [nextWorkflows, nextEnvironments] = await Promise.all([
       api.listWorkflows(),
       api.listEnvironments(),
     ]);
+    if (!isCurrent()) return;
     setWorkflows(nextWorkflows);
     setEnvironments(nextEnvironments);
     setWorkflowId((id) =>
@@ -61,28 +77,42 @@ export function App() {
         ? id
         : nextEnvironments[0]?.id,
     );
-  }, []);
+  }, [libraryLoads]);
 
-  const loadWorkflow = useCallback(async (id: string) => {
-    try {
-      setBundle(await api.getBundle(id));
-      setIssues([]);
-    } catch (failure) {
-      setBundle(undefined);
-      setIssues(
-        failure instanceof ApiCallError && failure.issues.length > 0
-          ? failure.issues
-          : await api.validateWorkflow(id),
-      );
-    }
-    setRuns(await api.listRuns({ workflowId: id }));
-  }, []);
+  const loadWorkflow = useCallback(
+    async (id: string) => {
+      const isCurrent = workflowLoads.begin();
+      let bundleResult: WorkflowBundle | undefined;
+      let issueResult: ValidationIssue[] = [];
+      try {
+        bundleResult = await api.getBundle(id);
+      } catch (failure) {
+        issueResult =
+          failure instanceof ApiCallError && failure.issues.length > 0
+            ? failure.issues
+            : await api.validateWorkflow(id);
+      }
+      const runList = await api.listRuns({ workflowId: id });
+      // Apply all three together, and only for the latest selection.
+      if (!isCurrent()) return;
+      setBundle(bundleResult);
+      setIssues(issueResult);
+      setRuns(runList);
+    },
+    [workflowLoads],
+  );
 
-  const showRun = useCallback(async (runId: string) => {
-    const stored = await api.getRun(runId);
-    setRecord(stored);
-    setView(viewFromRecord(stored));
-  }, []);
+  const showRun = useCallback(
+    async (runId: string) => {
+      followed.current = runId;
+      const isCurrent = runLoads.begin();
+      const stored = await api.getRun(runId);
+      if (!isCurrent() || followed.current !== runId) return;
+      setRecord(stored);
+      setView(viewFromRecord(stored));
+    },
+    [runLoads],
+  );
 
   useEffect(() => {
     loadLibrary().catch((failure: unknown) => setError(message(failure)));
@@ -90,6 +120,8 @@ export function App() {
 
   useEffect(() => {
     if (workflowId === undefined) return;
+    followed.current = undefined;
+    setBundle(undefined);
     setView(undefined);
     setRecord(undefined);
     setSelectedNodeId(undefined);
@@ -101,13 +133,21 @@ export function App() {
   useEffect(
     () =>
       onServiceEvent((event) => {
-        const { workflowId: shown, runId } = current.current;
-        if (event.type === 'run.started' && event.run.workflowId === shown) {
-          // Follow the newest run of the workflow on screen.
-          setView(emptyRunView(event.run.runId));
+        const shown = shownWorkflow.current;
+        const route = routeRunEvent(followed.current, shown, event);
+        followed.current = route.followedRunId;
+        if (route.effect?.kind === 'show-live') {
+          const { run } = route.effect;
+          runLoads.begin(); // A pending history load must not replace this.
+          setView(emptyRunView(run.runId));
           setRecord(undefined);
-          setRuns((list) => [event.run, ...list]);
-        } else if (event.type === 'run.event') {
+          setRuns((list) => [run, ...list]);
+        } else if (route.effect?.kind === 'load-record') {
+          showRun(route.effect.runId).catch((failure: unknown) =>
+            setError(message(failure)),
+          );
+        }
+        if (event.type === 'run.event') {
           setView((old) =>
             old === undefined ? old : applyEvent(old, event.event),
           );
@@ -118,16 +158,12 @@ export function App() {
                 item.runId === event.run.runId ? event.run : item,
               ),
             );
-          if (event.run.runId === runId)
-            showRun(runId).catch((failure: unknown) =>
-              setError(message(failure)),
-            );
         } else if (event.type === 'definition.changed') {
           void loadLibrary();
           if (shown !== undefined) void loadWorkflow(shown);
         }
       }),
-    [loadLibrary, loadWorkflow, showRun],
+    [loadLibrary, loadWorkflow, showRun, runLoads],
   );
 
   const running = view?.status === 'running';
