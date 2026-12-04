@@ -135,4 +135,17 @@ describe('checking and sending single requests', () => {
       ).code,
     ).toBe('SERVICE_CLOSED');
   });
+
+  test('a send closed during its lookups is cancelled before it is sent', async () => {
+    const { http, calls } = scriptedTransport();
+    const { service } = await withExample({ http });
+    // close() starts while the saved request is still being read.
+    const pending = service.requests.send({
+      requestId: 'req_create_job',
+      environmentId: 'local',
+    });
+    await service.close();
+    expect((await pending).status).toBe('cancelled');
+    expect(calls).toEqual([]);
+  });
 });

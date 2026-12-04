@@ -154,7 +154,21 @@ export type SimpleValue =
   | { kind: 'environment' | 'secret' | 'requestInput'; name: string }
   | { kind: 'template' };
 
+/**
+ * Whether a value looks like a value spec at all. A JSON template being typed
+ * can be anything (null, a number, an array) until validation rejects it.
+ */
+export function isValueSpec(value: unknown): value is ValueSpec {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    typeof (value as { kind?: unknown }).kind === 'string'
+  );
+}
+
 export function simpleValue(spec: ValueSpec): SimpleValue {
+  if (!isValueSpec(spec)) return { kind: 'template' };
   if (spec.kind === 'literal' && typeof spec.value === 'string')
     return { kind: 'text', text: spec.value };
   if (
@@ -162,7 +176,10 @@ export function simpleValue(spec: ValueSpec): SimpleValue {
     spec.kind === 'secret' ||
     spec.kind === 'requestInput'
   )
-    return { kind: spec.kind, name: spec.name };
+    return {
+      kind: spec.kind,
+      name: typeof spec.name === 'string' ? spec.name : '',
+    };
   return { kind: 'template' };
 }
 
@@ -177,7 +194,9 @@ export function convertValue(
       ? current.text
       : current.kind === 'template'
         ? ''
-        : current.name;
+        : typeof current.name === 'string'
+          ? current.name
+          : '';
   switch (kind) {
     case 'text':
       return { kind: 'literal', value: text };

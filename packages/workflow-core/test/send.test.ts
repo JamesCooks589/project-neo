@@ -197,6 +197,21 @@ describe('sending one saved request', () => {
     });
   });
 
+  test('sends nothing when already cancelled', async () => {
+    const { http, calls } = recorder(() => reply('{}'));
+    const controller = new AbortController();
+    controller.abort();
+    const result = await sendRequest(getJob(), {
+      http,
+      environment: { baseUrl: 'http://api.test' },
+      inputs: { jobId: 'a' },
+      signal: controller.signal,
+    });
+    expect(result).toMatchObject({ status: 'cancelled' });
+    expect(result.request).toBeUndefined();
+    expect(calls).toEqual([]);
+  });
+
   test('reports a failing transport as an error', async () => {
     const broken: HttpTransport = {
       execute: () => Promise.reject(new Error('connection refused')),

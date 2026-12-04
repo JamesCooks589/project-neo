@@ -19,6 +19,15 @@ import {
 import type { EdgeRef } from './Board';
 import { IssueList, JsonField, NumberField, TextField } from './Fields';
 
+/**
+ * Opens a saved request in the requests view. blocked says why it cannot be
+ * opened right now, such as another request having unsaved changes.
+ */
+export interface RequestOpener {
+  open(id: string): void;
+  blocked(id: string): string | undefined;
+}
+
 /** Applies a new draft. Changes with the same key are undone together. */
 export type ApplyEdit = (next: Workflow | undefined, key?: string) => void;
 
@@ -31,7 +40,7 @@ function Settings({
   node: WorkflowNode;
   requests: RequestDefinition[];
   onNode(node: WorkflowNode, field: string): void;
-  onOpenRequest?: ((id: string) => void) | undefined;
+  onOpenRequest?: RequestOpener | undefined;
 }) {
   switch (node.type) {
     case 'request': {
@@ -66,7 +75,9 @@ function Settings({
             <button
               type="button"
               className="link"
-              onClick={() => onOpenRequest(node.requestRef.id)}
+              disabled={onOpenRequest.blocked(node.requestRef.id) !== undefined}
+              title={onOpenRequest.blocked(node.requestRef.id)}
+              onClick={() => onOpenRequest.open(node.requestRef.id)}
             >
               Open saved request
             </button>
@@ -190,7 +201,7 @@ function StepInspector({
   issues: ValidationIssue[];
   apply: ApplyEdit;
   onSelectNode(id: string | undefined): void;
-  onOpenRequest?: ((id: string) => void) | undefined;
+  onOpenRequest?: RequestOpener | undefined;
 }) {
   const found = findNode(workflow, nodeId)!;
   const { node, graph, ownerId } = found;
@@ -434,7 +445,7 @@ export function Inspector({
   onSelectNode(id: string | undefined): void;
   onClearEdge(): void;
   onDeleteWorkflow(): void;
-  onOpenRequest?(id: string): void;
+  onOpenRequest?: RequestOpener | undefined;
 }) {
   const edgeExists =
     selectedEdge !== undefined &&

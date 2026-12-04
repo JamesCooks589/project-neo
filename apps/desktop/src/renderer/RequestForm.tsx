@@ -12,6 +12,7 @@ import {
   newInputName,
   renameInput,
   type SimpleValue,
+  isValueSpec,
   simpleValue,
   withPath,
 } from '../shared/request-edit';
@@ -332,8 +333,15 @@ function Body({
   issues: ValidationIssue[];
 }) {
   const body = request.body ?? { kind: 'none' as const };
+  // A template being typed may not be a value spec yet; treat it as one.
+  const literal =
+    body.kind === 'json' &&
+    isValueSpec(body.value) &&
+    body.value.kind === 'literal'
+      ? body.value
+      : undefined;
   const [template, setTemplate] = useState(
-    body.kind === 'json' && body.value.kind !== 'literal',
+    body.kind === 'json' && literal === undefined,
   );
   const { body: _body, ...withoutBody } = request;
   return (
@@ -378,7 +386,7 @@ function Body({
               checked={template}
               onChange={(event) => {
                 setTemplate(event.target.checked);
-                if (!event.target.checked && body.value.kind !== 'literal')
+                if (!event.target.checked && literal === undefined)
                   apply({
                     ...request,
                     body: {
@@ -392,10 +400,10 @@ function Body({
           </label>
         ) : null}
       </div>
-      {body.kind === 'json' && !template && body.value.kind === 'literal' ? (
+      {body.kind === 'json' && !template && literal !== undefined ? (
         <JsonField
           label="JSON body"
-          value={body.value.value}
+          value={literal.value}
           problem={issues.length > 0}
           onChange={(value) =>
             apply(
@@ -405,7 +413,7 @@ function Body({
                   kind: 'json',
                   value: {
                     kind: 'literal',
-                    value: value as typeof body.value.value,
+                    value: value as typeof literal.value,
                   },
                 },
               },

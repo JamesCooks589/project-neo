@@ -1,11 +1,13 @@
 import { describe, expect, test } from '@jest/globals';
 import {
   type ValidationIssue,
+  type ValueSpec,
   validateRequestDefinition,
 } from '@project-neo/workflow-core';
 import {
   bodyText,
   convertValue,
+  isValueSpec,
   issuesAt,
   newInputName,
   newRequest,
@@ -132,6 +134,20 @@ describe('request editing helpers', () => {
     expect(simpleValue({ kind: 'object', entries: {} })).toEqual({
       kind: 'template',
     });
+
+    // Templates being typed can hold anything until validation rejects them.
+    for (const typed of [null, 3, 'x', [], {}, { kind: 'secret' }]) {
+      const spec = typed as unknown as ValueSpec;
+      expect(() => simpleValue(spec)).not.toThrow();
+      expect(convertValue(spec, 'environment')).toMatchObject({
+        kind: 'environment',
+      });
+    }
+    expect(simpleValue(null as unknown as ValueSpec)).toEqual({
+      kind: 'template',
+    });
+    expect(isValueSpec({ kind: 'literal', value: 1 })).toBe(true);
+    expect(isValueSpec([])).toBe(false);
 
     expect(
       convertValue({ kind: 'literal', value: 'base' }, 'environment'),

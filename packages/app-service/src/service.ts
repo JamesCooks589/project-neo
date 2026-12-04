@@ -384,64 +384,67 @@ export async function openAppService(
           );
       }),
       check: async (input) => validateRequestDefinition(input),
-      async send(request) {
+      send(request) {
         if (closed)
-          throw new ServiceError('SERVICE_CLOSED', 'The service is closed.');
-        const input =
-          request.requestId === undefined
-            ? request.request
-            : await required(
-                store.requests.get(request.requestId),
-                'request',
-                request.requestId,
-              );
-        const issues = validateRequestDefinition(input);
-        if (issues.length > 0)
-          throw new ServiceError(
-            'NOT_RUNNABLE',
-            'The request has validation issues.',
-            issues,
+          return Promise.reject(
+            new ServiceError('SERVICE_CLOSED', 'The service is closed.'),
           );
-        const definition = parseDefinition(
-          'request',
-          input,
-          (input as { revision: number }).revision,
-        );
-        const environment =
-          request.environmentId === undefined
-            ? undefined
-            : await required(
-                store.environments.get(request.environmentId),
-                'environment',
-                request.environmentId,
-              );
-        const context: SecretContext = {
-          requestId: definition.id,
-          ...(request.environmentId === undefined
-            ? {}
-            : { environmentId: request.environmentId }),
-        };
-        const { resolveSecret } = options;
+        // Register before the first lookup, so a close() that starts while
+        // the request and environment are read still cancels and awaits it.
         const controller = new AbortController();
-        const done = sendRequest(definition, {
-          http: options.http,
-          environment: environment?.values ?? {},
-          signal: controller.signal,
-          ...(request.inputs === undefined ? {} : { inputs: request.inputs }),
-          ...(resolveSecret === undefined
-            ? {}
-            : {
-                resolveSecret: (name, signal) =>
-                  resolveSecret(name, context, signal),
-              }),
-        });
+        const done = (async () => {
+          const input =
+            request.requestId === undefined
+              ? request.request
+              : await required(
+                  store.requests.get(request.requestId),
+                  'request',
+                  request.requestId,
+                );
+          const issues = validateRequestDefinition(input);
+          if (issues.length > 0)
+            throw new ServiceError(
+              'NOT_RUNNABLE',
+              'The request has validation issues.',
+              issues,
+            );
+          const definition = parseDefinition(
+            'request',
+            input,
+            (input as { revision: number }).revision,
+          );
+          const environment =
+            request.environmentId === undefined
+              ? undefined
+              : await required(
+                  store.environments.get(request.environmentId),
+                  'environment',
+                  request.environmentId,
+                );
+          const context: SecretContext = {
+            requestId: definition.id,
+            ...(request.environmentId === undefined
+              ? {}
+              : { environmentId: request.environmentId }),
+          };
+          const { resolveSecret } = options;
+          // A send cancelled during the lookups reports cancelled unsent.
+          return sendRequest(definition, {
+            http: options.http,
+            environment: environment?.values ?? {},
+            signal: controller.signal,
+            ...(request.inputs === undefined ? {} : { inputs: request.inputs }),
+            ...(resolveSecret === undefined
+              ? {}
+              : {
+                  resolveSecret: (name, signal) =>
+                    resolveSecret(name, context, signal),
+                }),
+          });
+        })();
         const entry = { controller, done };
         sends.add(entry);
-        try {
-          return await done;
-        } finally {
-          sends.delete(entry);
-        }
+        return done.finally(() => sends.delete(entry));
       },
     },
     workflows: {

@@ -717,6 +717,10 @@ button.link {
   font-weight: 600;
   cursor: pointer;
 }
+button.link:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
 button.icon {
   padding: 2px 8px;
   border: 1px solid transparent;

@@ -2,6 +2,7 @@ import { prepareRequest } from './prepare';
 import { Redactor } from './redact';
 import {
   abortable,
+  checkAbort,
   deadline,
   errorIssue,
   executionError,
@@ -60,6 +61,8 @@ export async function sendRequest(
   let status: SendResult['status'] = 'completed';
 
   try {
+    // Nothing is prepared or sent once cancelled.
+    checkAbort(signal);
     const requestInputs = resolveInputs(
       definition.inputs,
       options.inputs ?? {},

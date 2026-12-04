@@ -705,9 +705,16 @@ export function App() {
               onSelectNode={selectNode}
               onClearEdge={() => setSelectedEdge(undefined)}
               onDeleteWorkflow={() => setDialog('delete')}
-              onOpenRequest={(id) => {
-                setRequestId(id);
-                setScreen('requests');
+              onOpenRequest={{
+                // Switching requests would drop another request's draft.
+                blocked: (id) =>
+                  requestsDirty && id !== requestId
+                    ? 'Save or discard your request changes first.'
+                    : undefined,
+                open: (id) => {
+                  setRequestId(id);
+                  setScreen('requests');
+                },
               }}
             />
           )}

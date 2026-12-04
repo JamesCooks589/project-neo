@@ -336,17 +336,22 @@ test('creates, tries and saves a request, and opens one from the board', async (
   );
   await capture(page, 'request-editor.png');
 
-  await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByTestId('request-status')).toHaveText('rev 2');
-
-  // A request step on the board opens its saved request.
+  // The board cannot open another request over this unsaved draft.
   await page.getByRole('tab', { name: 'Workflows' }).click();
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByTestId('node-create_job').click();
-  await page
+  const open = page
     .getByTestId('inspector')
-    .getByRole('button', { name: 'Open saved request' })
-    .click();
+    .getByRole('button', { name: 'Open saved request' });
+  await expect(open).toBeDisabled();
+
+  await page.getByRole('tab', { name: 'Requests' }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByTestId('request-status')).toHaveText('rev 2');
+
+  // Once saved, a request step on the board opens its saved request.
+  await page.getByRole('tab', { name: 'Workflows' }).click();
+  await open.click();
   await expect(form.getByLabel('Request name')).toHaveValue('Create job');
   await expect(page.getByText('Used by Create and verify a job')).toBeVisible();
   // A request in use cannot be deleted.
