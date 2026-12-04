@@ -78,11 +78,14 @@ Working now:
   with a per-invocation trace.
 - Workflow editing on the board: create workflows, add, connect and configure
   steps, with live validation on each step, undo and revision-checked saves.
+- A saved request library in the app: edit method, URL, inputs, query,
+  headers, body and authentication (with CodeMirror for JSON), check each
+  change live and send a draft to see the real response before saving.
 - Jest unit and real HTTP integration tests, and Playwright tests of the
   desktop app.
 
-Editing saved requests in the app, packaged installers and the MCP adapter
-are not implemented yet.
+Managing environments and secrets in the app, packaged installers and the MCP
+adapter are not implemented yet.
 
 ## Try it
 

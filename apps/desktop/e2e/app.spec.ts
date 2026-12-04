@@ -114,7 +114,11 @@ test('runs the example workflow from the board and keeps its history', async () 
   // History is stored on disk and survives a restart.
   app = await launch();
   page = await app.firstWindow();
-  await page.getByRole('tab', { name: 'History (1)' }).click();
+  // Interact once the app has loaded, as a person would.
+  await expect(page.getByTestId('node-create_job')).toBeVisible();
+  const history = page.getByRole('tab', { name: 'History (1)' });
+  await history.click();
+  await expect(history).toHaveAttribute('aria-selected', 'true');
   await page.getByTestId('history').getByRole('button').first().click();
   await expect(page.getByTestId('run-status')).toHaveText('passed');
   await closeApp(app);
@@ -292,4 +296,81 @@ test('connects steps by dragging and deletes a connection', async () => {
   await app.evaluate(({ app: electronApp }) => electronApp.quit());
   await exited;
   running = undefined;
+});
+
+test('creates, tries and saves a request, and opens one from the board', async () => {
+  const app = await launch();
+  const page = await app.firstWindow();
+  await expect(page.getByTestId('node-create_job')).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Requests' }).click();
+  await page.getByRole('button', { name: 'New' }).click();
+  await page.getByRole('dialog').getByLabel('Name').fill('Echo test');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Create' })
+    .click();
+  const form = page.getByTestId('request-form');
+  await expect(form.getByLabel('Request name')).toHaveValue('Echo test');
+  await expect(page.getByTestId('request-status')).toContainText('rev 1');
+
+  await form.getByLabel('Method').selectOption('POST');
+  await form.getByLabel('Path').fill('/echo');
+  await form.getByRole('button', { name: 'Add header' }).click();
+  await form.getByLabel('Headers 1 name').fill('X-Trace');
+  await form.getByLabel('Headers 1 value', { exact: true }).fill('abc');
+  await form.getByLabel('Body type').selectOption('json');
+  await form.getByLabel('JSON body').fill('{"hello":"world"}');
+  await expect(page.getByTestId('request-status')).toContainText(
+    'unsaved changes',
+  );
+  await expect(page.getByTestId('request-status')).not.toContainText('issue');
+
+  // Trying the draft sends exactly what the form describes.
+  const panel = page.getByTestId('send-panel');
+  await panel.getByRole('button', { name: 'Send' }).click();
+  await expect(panel.getByTestId('response-status')).toHaveText('200');
+  await expect(panel.getByTestId('response-body')).toContainText('"hello"');
+  await expect(panel.getByTestId('response-body')).toContainText(
+    '"x-trace": "abc"',
+  );
+  await capture(page, 'request-editor.png');
+
+  // The board cannot open another request over this unsaved draft.
+  await page.getByRole('tab', { name: 'Workflows' }).click();
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByTestId('node-create_job').click();
+  const open = page
+    .getByTestId('inspector')
+    .getByRole('button', { name: 'Open saved request' });
+  await expect(open).toBeDisabled();
+
+  await page.getByRole('tab', { name: 'Requests' }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByTestId('request-status')).toHaveText('rev 2');
+
+  // Once saved, a request step on the board opens its saved request.
+  await page.getByRole('tab', { name: 'Workflows' }).click();
+  await open.click();
+  await expect(form.getByLabel('Request name')).toHaveValue('Create job');
+  await expect(page.getByText('Used by Create and verify a job')).toBeVisible();
+  // A request in use cannot be deleted.
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await expect(
+    page.getByRole('dialog').getByRole('button', { name: 'Delete' }),
+  ).toBeDisabled();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Cancel' })
+    .click();
+
+  // An unused one can.
+  await page.getByTestId('request-req_echo_test').click();
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Delete' })
+    .click();
+  await expect(page.getByTestId('request-req_echo_test')).toHaveCount(0);
+  await closeApp(app);
 });

@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from 'react';
 import type {
   RequestDefinition,
   ValidationIssue,
@@ -17,169 +16,31 @@ import {
   setEntry,
   updateNode,
 } from '../shared/edit';
-import { issueField } from '../shared/issues';
 import type { EdgeRef } from './Board';
+import { IssueList, JsonField, NumberField, TextField } from './Fields';
+
+/**
+ * Opens a saved request in the requests view. blocked says why it cannot be
+ * opened right now, such as another request having unsaved changes.
+ */
+export interface RequestOpener {
+  open(id: string): void;
+  blocked(id: string): string | undefined;
+}
 
 /** Applies a new draft. Changes with the same key are undone together. */
 export type ApplyEdit = (next: Workflow | undefined, key?: string) => void;
-
-function same(a: unknown, b: unknown) {
-  return JSON.stringify(a) === JSON.stringify(b);
-}
-
-/**
- * A text field for a JSON value. The draft changes only when the text is
- * valid JSON; outside changes, such as undo, replace the text.
- */
-function JsonField({
-  label,
-  value,
-  onChange,
-  rows = 6,
-}: {
-  label: string;
-  value: unknown;
-  onChange(value: unknown): void;
-  rows?: number;
-}) {
-  const [text, setText] = useState(() => JSON.stringify(value, null, 2));
-  const [invalid, setInvalid] = useState(false);
-  const current = useRef({ text, value });
-  current.current.text = text;
-  useEffect(() => {
-    // Only a different value from outside replaces what is being typed.
-    if (same(current.current.value, value)) return;
-    current.current.value = value;
-    let matches = false;
-    try {
-      matches = same(JSON.parse(current.current.text), value);
-    } catch {
-      matches = false;
-    }
-    if (!matches) {
-      setText(JSON.stringify(value, null, 2));
-      setInvalid(false);
-    }
-  }, [value]);
-  return (
-    <label className="field">
-      <span>{label}</span>
-      <textarea
-        aria-label={label}
-        spellCheck={false}
-        rows={rows}
-        value={text}
-        aria-invalid={invalid}
-        onChange={(event) => {
-          setText(event.target.value);
-          try {
-            const parsed: unknown = JSON.parse(event.target.value);
-            setInvalid(false);
-            current.current.value = parsed;
-            onChange(parsed);
-          } catch {
-            setInvalid(true);
-          }
-        }}
-      />
-      {invalid ? (
-        <small className="field-error">Not valid JSON yet.</small>
-      ) : null}
-    </label>
-  );
-}
-
-/** A whole-number field that changes the draft only for valid numbers. */
-function NumberField({
-  label,
-  value,
-  min,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  onChange(value: number): void;
-}) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => {
-    setText((current) => (Number(current) === value ? current : String(value)));
-  }, [value]);
-  const valid = (input: string) =>
-    /^\d+$/.test(input.trim()) && Number(input) >= min;
-  return (
-    <label className="field">
-      <span>{label}</span>
-      <input
-        aria-label={label}
-        inputMode="numeric"
-        value={text}
-        aria-invalid={!valid(text)}
-        onChange={(event) => {
-          setText(event.target.value);
-          if (valid(event.target.value)) onChange(Number(event.target.value));
-        }}
-      />
-      {valid(text) ? null : (
-        <small className="field-error">
-          Enter a whole number of at least {min}.
-        </small>
-      )}
-    </label>
-  );
-}
-
-function TextField({
-  label,
-  value,
-  placeholder,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  placeholder?: string;
-  onChange(value: string): void;
-}) {
-  return (
-    <label className="field">
-      <span>{label}</span>
-      <input
-        aria-label={label}
-        value={value}
-        placeholder={placeholder}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </label>
-  );
-}
-
-function IssueList({ issues }: { issues: ValidationIssue[] }) {
-  if (issues.length === 0) return null;
-  return (
-    <ul className="issue-list" data-testid="inspector-issues">
-      {issues.map((issue, index) => (
-        <li key={index}>
-          {issue.message}
-          {issueField(issue) === '' ? null : (
-            <>
-              {' '}
-              <code>{issueField(issue)}</code>
-            </>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 function Settings({
   node,
   requests,
   onNode,
+  onOpenRequest,
 }: {
   node: WorkflowNode;
   requests: RequestDefinition[];
   onNode(node: WorkflowNode, field: string): void;
+  onOpenRequest?: RequestOpener | undefined;
 }) {
   switch (node.type) {
     case 'request': {
@@ -210,6 +71,17 @@ function Settings({
               ))}
             </select>
           </label>
+          {known && onOpenRequest !== undefined ? (
+            <button
+              type="button"
+              className="link"
+              disabled={onOpenRequest.blocked(node.requestRef.id) !== undefined}
+              title={onOpenRequest.blocked(node.requestRef.id)}
+              onClick={() => onOpenRequest.open(node.requestRef.id)}
+            >
+              Open saved request
+            </button>
+          ) : null}
           <JsonField
             label="Bindings"
             value={node.bindings}
@@ -321,6 +193,7 @@ function StepInspector({
   issues,
   apply,
   onSelectNode,
+  onOpenRequest,
 }: {
   workflow: Workflow;
   nodeId: string;
@@ -328,6 +201,7 @@ function StepInspector({
   issues: ValidationIssue[];
   apply: ApplyEdit;
   onSelectNode(id: string | undefined): void;
+  onOpenRequest?: RequestOpener | undefined;
 }) {
   const found = findNode(workflow, nodeId)!;
   const { node, graph, ownerId } = found;
@@ -356,7 +230,12 @@ function StepInspector({
           );
         }}
       />
-      <Settings node={node} requests={requests} onNode={onNode} />
+      <Settings
+        node={node}
+        requests={requests}
+        onNode={onNode}
+        onOpenRequest={onOpenRequest}
+      />
 
       {outputPorts[node.type].length === 0 ? null : (
         <fieldset className="outputs">
@@ -519,7 +398,6 @@ function WorkflowInspector({
       />
       <JsonField
         label="Inputs"
-        rows={4}
         value={workflow.inputs}
         onChange={(inputs) =>
           apply({ ...workflow, inputs: inputs as Workflow['inputs'] }, 'inputs')
@@ -527,7 +405,6 @@ function WorkflowInspector({
       />
       <JsonField
         label="Required environment values"
-        rows={2}
         value={workflow.environmentRequirements}
         onChange={(value) =>
           apply(
@@ -556,6 +433,7 @@ export function Inspector({
   onSelectNode,
   onClearEdge,
   onDeleteWorkflow,
+  onOpenRequest,
 }: {
   workflow: Workflow;
   requests: RequestDefinition[];
@@ -567,6 +445,7 @@ export function Inspector({
   onSelectNode(id: string | undefined): void;
   onClearEdge(): void;
   onDeleteWorkflow(): void;
+  onOpenRequest?: RequestOpener | undefined;
 }) {
   const edgeExists =
     selectedEdge !== undefined &&
@@ -588,6 +467,7 @@ export function Inspector({
           issues={issues.get(selectedNodeId) ?? []}
           apply={apply}
           onSelectNode={onSelectNode}
+          onOpenRequest={onOpenRequest}
         />
       ) : edgeExists ? (
         <EdgeInspector

@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from 'react';
 
-function Dialog({
+export function Dialog({
   title,
   children,
   submitLabel,
