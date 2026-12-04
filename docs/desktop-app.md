@@ -62,13 +62,37 @@ the saved revision.
 The board's layout is always automatic, so steps are not dragged around and
 workflows look the same however they were made.
 
+## Requests
+
+Switch to **Requests** in the toolbar for the saved request library. Select a
+request to edit it, or press **New**. A request step's inspector also has
+**Open saved request**.
+
+- **URL:** The method, a base URL and a path. Typing a {placeholder} in the
+  path declares a required string input of that name.
+- **Values:** Base URL, query and header values, text bodies and credentials
+  come from fixed text, a named environment value, a secret or a request
+  input; Template takes any value as JSON. Use Secret for credentials: they
+  are resolved when the request is sent and never stored with it.
+- **Inputs, query, headers, body, authentication and timeout** each have a
+  section. JSON bodies are edited directly, or as a template built from
+  inputs.
+- **Try it:** Send sends the current draft once with the toolbar's
+  environment and the input values given, and shows the status, headers and
+  body of the response and the request as sent. Nothing is saved and no run
+  is recorded. Secrets are redacted as in run traces.
+- **Saving:** As with workflows, changes are a draft checked after every
+  change, with undo, Save (Ctrl+S) and Discard. The editor shows which
+  workflows use the request; saved changes apply to their next runs. A
+  request used by a workflow can't be deleted.
+
 ## How it is put together
 
 | Part     | Runs in                  | Does                                                               |
 | -------- | ------------------------ | ------------------------------------------------------------------ |
 | main     | Electron main process    | Opens the workspace, application service and demo API; serves IPC. |
 | preload  | Sandboxed preload script | Exposes window.neo: one invoke call and an event subscription.     |
-| renderer | Browser page (React)     | The board and editor, run controls, side panel and inspector.      |
+| renderer | Browser page (React)     | The board and editor, run controls, inspector and request library. |
 | shared   | Both (pure TypeScript)   | IPC contract, layout, run state, editing operations and summaries. |
 
 The renderer cannot use Node or Electron APIs. It sends a method name and
@@ -78,13 +102,15 @@ events, are forwarded to the window as they happen.
 
 ## Testing
 
-Board layout, run state, display summaries, editing operations, undo and
-issue placement are covered by Jest (test/). The Playwright tests in e2e/
+Board layout, run state, display summaries, editing operations, undo, issue
+placement and request editing helpers are covered by Jest (test/). The Playwright tests in e2e/
 launch the built app with a temporary profile. They run the example and check
 node states, the loop count, the skipped failure branch and the trace, then
 restart the app to check that the run is still in History. They also build a
 workflow from scratch, connect steps by dragging, save and run it, and check
-the unsaved-changes prompt. Screenshots are written to test-results/desktop-e2e.
+the unsaved-changes prompt. Another creates a request, sends the draft to the
+demo API's echo endpoint to check what was sent, saves it, opens a request
+from the board and checks that requests in use can't be deleted. Screenshots are written to test-results/desktop-e2e.
 
 ```sh
 npm run test:e2e

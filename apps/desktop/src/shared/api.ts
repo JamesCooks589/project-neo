@@ -3,11 +3,13 @@ import type {
   RunQuery,
   RunRecord,
   RunSummary,
+  SendRequestOptions,
   ServiceEvent,
   StartRunOptions,
 } from '@project-neo/app-service';
 import type {
   RequestDefinition,
+  SendResult,
   ValidationIssue,
   Workflow,
 } from '@project-neo/workflow-core';
@@ -22,6 +24,18 @@ export const channels = {
 export interface DesktopApi {
   listWorkflows(): Promise<Workflow[]>;
   listRequests(): Promise<RequestDefinition[]>;
+  /** Checks an unsaved request draft. */
+  checkRequest(request: RequestDefinition): Promise<ValidationIssue[]>;
+  createRequest(request: RequestDefinition): Promise<RequestDefinition>;
+  /** Fails with REVISION_CONFLICT if the request was saved since. */
+  saveRequest(
+    request: RequestDefinition,
+    expectedRevision: number,
+  ): Promise<RequestDefinition>;
+  /** Fails with IN_USE while a workflow uses the request. */
+  deleteRequest(requestId: string, expectedRevision: number): Promise<void>;
+  /** Sends a saved request or a draft once, outside any workflow. */
+  sendRequest(options: SendRequestOptions): Promise<SendResult>;
   validateWorkflow(workflowId: string): Promise<ValidationIssue[]>;
   /** Validates an unsaved draft against the saved library. */
   checkWorkflow(workflow: Workflow): Promise<ValidationIssue[]>;
@@ -41,6 +55,11 @@ export type ApiMethod = keyof DesktopApi;
 export const apiMethods: readonly ApiMethod[] = [
   'listWorkflows',
   'listRequests',
+  'checkRequest',
+  'createRequest',
+  'saveRequest',
+  'deleteRequest',
+  'sendRequest',
   'validateWorkflow',
   'checkWorkflow',
   'createWorkflow',

@@ -8,7 +8,10 @@ import {
   type RunEvent,
   type RunOptions,
   runWorkflow,
+  type SendResult,
+  sendRequest,
   type ValidationIssue,
+  validateRequestDefinition,
   validateWorkflowBundle,
   type Workflow,
   type WorkflowBundle,
@@ -45,8 +48,10 @@ export type ServiceEvent =
   | { type: 'run.event'; runId: string; event: RunEvent }
   | { type: 'run.finished'; run: RunSummary };
 
+/** What a secret is needed for: a workflow run, or sending one request. */
 export interface SecretContext {
-  workflowId: string;
+  workflowId?: string;
+  requestId?: string;
   environmentId?: string;
 }
 
@@ -85,6 +90,15 @@ export interface StartRunOptions {
   inputs?: Record<string, JsonValue>;
 }
 
+export interface SendRequestOptions {
+  /** A saved request, or else an unsaved definition in request. */
+  requestId?: string;
+  request?: unknown;
+  environmentId?: string;
+  /** Values for the request's declared inputs; defaults fill the rest. */
+  inputs?: Record<string, JsonValue>;
+}
+
 export interface RunHandle {
   runId: string;
   /**
@@ -109,7 +123,16 @@ export interface ImportResult {
 }
 
 export interface AppService {
-  requests: DefinitionApi<RequestDefinition>;
+  requests: DefinitionApi<RequestDefinition> & {
+    /** Checks an unsaved request, such as an editor's draft, without storing it. */
+    check(input: unknown): Promise<ValidationIssue[]>;
+    /**
+     * Sends one request outside any workflow, to try it out. Nothing is
+     * stored and no run is recorded. Throws NOT_FOUND, or NOT_RUNNABLE with
+     * the request's issues.
+     */
+    send(options: SendRequestOptions): Promise<SendResult>;
+  };
   workflows: DefinitionApi<Workflow> & {
     /** Full graph, reference and type checks against the current library. */
     validate(id: string): Promise<ValidationIssue[]>;
@@ -168,6 +191,11 @@ export async function openAppService(
     done: Promise<unknown>;
   };
   const active = new Map<string, ActiveRun>();
+  // Requests being sent on their own; close cancels them.
+  const sends = new Set<{
+    controller: AbortController;
+    done: Promise<unknown>;
+  }>();
   let closed = false;
   let closing: Promise<void> | undefined;
   let queue: Promise<unknown> = Promise.resolve();
@@ -342,18 +370,80 @@ export async function openAppService(
   }
 
   const service: AppService = {
-    requests: definitions('request', store.requests, async (id) => {
-      const users = (await store.workflows.list())
-        .filter((workflow) => referencedRequestIds(workflow).has(id))
-        .map((workflow) => workflow.id);
-      if (users.length > 0)
-        throw new ServiceError(
-          'IN_USE',
-          'Request ' + id + ' is used by: ' + users.join(', ') + '.',
-          [],
-          { id, workflowIds: users },
+    requests: {
+      ...definitions('request', store.requests, async (id) => {
+        const users = (await store.workflows.list())
+          .filter((workflow) => referencedRequestIds(workflow).has(id))
+          .map((workflow) => workflow.id);
+        if (users.length > 0)
+          throw new ServiceError(
+            'IN_USE',
+            'Request ' + id + ' is used by: ' + users.join(', ') + '.',
+            [],
+            { id, workflowIds: users },
+          );
+      }),
+      check: async (input) => validateRequestDefinition(input),
+      async send(request) {
+        if (closed)
+          throw new ServiceError('SERVICE_CLOSED', 'The service is closed.');
+        const input =
+          request.requestId === undefined
+            ? request.request
+            : await required(
+                store.requests.get(request.requestId),
+                'request',
+                request.requestId,
+              );
+        const issues = validateRequestDefinition(input);
+        if (issues.length > 0)
+          throw new ServiceError(
+            'NOT_RUNNABLE',
+            'The request has validation issues.',
+            issues,
+          );
+        const definition = parseDefinition(
+          'request',
+          input,
+          (input as { revision: number }).revision,
         );
-    }),
+        const environment =
+          request.environmentId === undefined
+            ? undefined
+            : await required(
+                store.environments.get(request.environmentId),
+                'environment',
+                request.environmentId,
+              );
+        const context: SecretContext = {
+          requestId: definition.id,
+          ...(request.environmentId === undefined
+            ? {}
+            : { environmentId: request.environmentId }),
+        };
+        const { resolveSecret } = options;
+        const controller = new AbortController();
+        const done = sendRequest(definition, {
+          http: options.http,
+          environment: environment?.values ?? {},
+          signal: controller.signal,
+          ...(request.inputs === undefined ? {} : { inputs: request.inputs }),
+          ...(resolveSecret === undefined
+            ? {}
+            : {
+                resolveSecret: (name, signal) =>
+                  resolveSecret(name, context, signal),
+              }),
+        });
+        const entry = { controller, done };
+        sends.add(entry);
+        try {
+          return await done;
+        } finally {
+          sends.delete(entry);
+        }
+      },
+    },
     workflows: {
       ...definitions('workflow', store.workflows),
       async validate(id) {
@@ -582,7 +672,7 @@ export async function openAppService(
         closed = true;
         // Later queued writes now fail; let the current one finish registering.
         await queue;
-        const running = [...active.values()];
+        const running = [...active.values(), ...sends];
         for (const run of running) run.controller.abort();
         await Promise.allSettled(running.map((run) => run.done));
       })();

@@ -31,8 +31,8 @@ normal user cache.
 ## Still open
 
 Electron packaging targets, MCP process bridge, final branding and release
-policy remain open. Request editing in the app, packaged installers and MCP
-integration are not implemented yet.
+policy remain open. Environment and secret management in the app, packaged
+installers and MCP integration are not implemented yet.
 
 ## 2026-11-14: headless execution and fixture
 
@@ -172,3 +172,32 @@ integration are not implemented yet.
 - **Unsaved changes:** Closing the window with unsaved changes asks first.
   Quitting closes the window before shutting the service down, so choosing to
   keep editing leaves the app fully working.
+
+## 2026-12-04: request editing
+
+- **Library view:** Saved requests get their own view beside the board, with
+  the same draft model as workflows: live checks, undo, Save and Discard,
+  revision conflicts and a prompt before closing with unsaved changes. Both
+  views stay mounted, so switching never loses a draft.
+- **Standalone checks:** workflow-core gained validateRequestDefinition,
+  which applies exactly the bundle's request rules to one request by checking
+  it inside a minimal bundle, rather than duplicating them. Environment values
+  need not be declared, since that depends on the workflow using the request.
+- **Trying requests:** workflow-core gained sendRequest and the service
+  requests.send. They reuse the step's preparation, request timeout and
+  redaction, store nothing and record no run, so trying a draft has no side
+  effects in the workspace. Sends are cancelled when the service closes.
+- **Value fields:** Most values are fixed text or a named environment value,
+  secret or request input, so forms offer those directly; anything else is a
+  JSON template. Typing a {placeholder} in the path declares the input.
+- **CodeMirror:** CodeMirror 6 edits JSON throughout the app, including the
+  board inspector, and shows response bodies. It is assembled from its
+  packages rather than basicSetup, and themed with the app's CSS variables.
+- **Content Security Policy:** style-src now allows 'unsafe-inline', because
+  CodeMirror inserts its base styles as a style element. Scripts remain
+  limited to the app's own files, nothing remote is loaded and connect-src is
+  'none'. Serving the app from a custom protocol with a per-load nonce would
+  allow removing this and is noted for packaging.
+- **Audit:** A new critical advisory for cross-spawn below 7.1 (Windows
+  command injection) reached Jest's execa dependency; npm audit fix moved the
+  lockfile to cross-spawn 7.1.2 within the existing range, with no override.

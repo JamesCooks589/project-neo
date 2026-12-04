@@ -18,6 +18,13 @@ function handlers(service: AppService): Handlers {
   return {
     listWorkflows: () => service.workflows.list(),
     listRequests: () => service.requests.list(),
+    checkRequest: (request) => service.requests.check(request),
+    createRequest: (request) => service.requests.create(request),
+    saveRequest: (request, expectedRevision) =>
+      service.requests.update(request, expectedRevision),
+    deleteRequest: (requestId, expectedRevision) =>
+      service.requests.delete(requestId, expectedRevision),
+    sendRequest: (options) => service.requests.send(options),
     validateWorkflow: (workflowId) => service.workflows.validate(workflowId),
     checkWorkflow: (workflow) => service.workflows.check(workflow),
     createWorkflow: (workflow) => service.workflows.create(workflow),
