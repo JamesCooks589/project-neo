@@ -259,14 +259,19 @@ test('connects steps by dragging and deletes a connection', async () => {
   ).toHaveValue('passed');
   await expect(page.getByTestId('edit-status')).toContainText('Ready to run');
 
-  // The connection runs straight down, between the two steps.
-  const from = (await page.getByTestId('node-assert_1').boundingBox())!;
-  const to = (await page.getByTestId('node-passed').boundingBox())!;
-  await page.mouse.click(
-    from.x + from.width / 2,
-    (from.y + from.height + to.y) / 2,
-  );
-  await expect(page.getByTestId('inspector')).toContainText('Connection');
+  // The connection runs straight down, between the two steps. The board may
+  // still be settling after the change, so measure again until it selects.
+  await expect(async () => {
+    const from = (await page.getByTestId('node-assert_1').boundingBox())!;
+    const to = (await page.getByTestId('node-passed').boundingBox())!;
+    await page.mouse.click(
+      from.x + from.width / 2,
+      (from.y + from.height + to.y) / 2,
+    );
+    await expect(page.getByTestId('inspector')).toContainText('Connection', {
+      timeout: 1000,
+    });
+  }).toPass({ timeout: 10_000 });
   await page.keyboard.press('Delete');
   await expect(page.locator('.react-flow__edge')).toHaveCount(0);
   await expect(page.getByTestId('edit-status')).toContainText('to fix');
