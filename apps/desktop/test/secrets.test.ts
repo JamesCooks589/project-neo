@@ -1,4 +1,5 @@
 import {
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -82,6 +83,24 @@ describe('secret store', () => {
     expect(() => plain.set('env', 'token', 'x')).toThrow(
       expect.objectContaining({ code: 'SECRETS_UNAVAILABLE' }),
     );
+  });
+
+  test('changes nothing when the file cannot be written', () => {
+    const path = join(folder(), 'secrets.json');
+    const store = openSecretStore(path, cipher);
+    store.set('env', 'token', 'old');
+    // A directory where the temporary file goes makes every write fail.
+    mkdirSync(path + '.tmp');
+    expect(() => store.remove('env', 'token')).toThrow();
+    expect(() => store.set('env', 'token', 'new')).toThrow();
+    expect(() => store.removeEnvironment('env')).toThrow();
+    expect(store.names('env')).toEqual(['token']);
+    expect(store.get('env', 'token')).toBe('old');
+
+    // Once writes work again, a retried removal really removes it.
+    rmSync(path + '.tmp', { recursive: true });
+    store.remove('env', 'token');
+    expect(openSecretStore(path, cipher).names('env')).toEqual([]);
   });
 
   test('treats values it cannot decrypt as missing', () => {

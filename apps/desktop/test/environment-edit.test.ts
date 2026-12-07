@@ -30,6 +30,10 @@ describe('environment editing helpers', () => {
     });
     expect(newEnvironment('Staging', ['staging']).id).toBe('staging_1');
     expect(newEnvironment('!!!', []).id).toBe('environment');
+    expect(newEnvironment('2026 Staging', []).id).toBe('env_2026_staging');
+    expect(newEnvironment('2026 Staging', ['env_2026_staging']).id).toBe(
+      'env_2026_staging_1',
+    );
   });
 
   test('renames, sets and removes values in place', () => {

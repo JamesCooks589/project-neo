@@ -101,15 +101,27 @@ export function openSecretStore(
             : { warning: options.warning }),
         };
 
-  function save() {
+  /**
+   * Applies a change to a copy, writes the copy and only then keeps it, so a
+   * failed write changes nothing, in memory or on disk.
+   */
+  function commit(change: (next: Contents) => void) {
+    const next: Contents = Object.create(null) as Contents;
+    for (const [id, entries] of Object.entries(contents))
+      next[id] = Object.assign(
+        Object.create(null) as Record<string, string>,
+        entries,
+      );
+    change(next);
     // Write a copy and swap it in, so a crash never leaves half a file.
     const temporary = path + '.tmp';
     writeFileSync(
       temporary,
-      JSON.stringify({ version: 1, environments: contents }, null, 2),
+      JSON.stringify({ version: 1, environments: next }, null, 2),
       { mode: 0o600 },
     );
     renameSync(temporary, path);
+    contents = next;
   }
 
   return {
@@ -143,23 +155,28 @@ export function openSecretStore(
           'INVALID_SECRET',
           'A secret value must be between 1 and 65536 characters.',
         );
-      const entries = (contents[environmentId] ??= Object.create(
-        null,
-      ) as Record<string, string>);
-      entries[name] = cipher.encrypt(value).toString('base64');
-      save();
+      const encrypted = cipher.encrypt(value).toString('base64');
+      commit((next) => {
+        const entries = (next[environmentId] ??= Object.create(null) as Record<
+          string,
+          string
+        >);
+        entries[name] = encrypted;
+      });
     },
     remove(environmentId, name) {
-      const entries = contents[environmentId];
-      if (entries?.[name] === undefined) return;
-      delete entries[name];
-      if (Object.keys(entries).length === 0) delete contents[environmentId];
-      save();
+      if (contents[environmentId]?.[name] === undefined) return;
+      commit((next) => {
+        const entries = next[environmentId]!;
+        delete entries[name];
+        if (Object.keys(entries).length === 0) delete next[environmentId];
+      });
     },
     removeEnvironment(environmentId) {
       if (contents[environmentId] === undefined) return;
-      delete contents[environmentId];
-      save();
+      commit((next) => {
+        delete next[environmentId];
+      });
     },
   };
 }

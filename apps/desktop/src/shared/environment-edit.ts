@@ -17,9 +17,11 @@ export function newEnvironment(
       .replace(/[^a-z0-9]+/g, '_')
       .replace(/^_+|_+$/g, '')
       .slice(0, 60) || 'environment';
+  // IDs must start with a letter or underscore, so "2026 Staging" works.
+  const base = /^[a-z_]/.test(slug) ? slug : 'env_' + slug;
   const taken = new Set(takenIds);
   return {
-    id: taken.has(slug) ? uniqueId(taken, slug) : slug,
+    id: taken.has(base) ? uniqueId(taken, base) : base,
     revision: 1,
     name: name.trim(),
     values: { baseUrl: 'https://' },
