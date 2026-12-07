@@ -233,6 +233,8 @@ test('builds a workflow on the board, saves it and runs it', async () => {
 test('connects steps by dragging and deletes a connection', async () => {
   const app = await launch();
   const page = await app.firstWindow();
+  const logs: string[] = [];
+  page.on('console', (entry) => logs.push(entry.type() + ': ' + entry.text()));
   await page.getByRole('button', { name: 'New' }).click();
   await page.getByRole('dialog').getByLabel('Name').fill('Drag test');
   await page.getByRole('button', { name: 'Create' }).click();
@@ -274,7 +276,16 @@ test('connects steps by dragging and deletes a connection', async () => {
         y: middle.x * matrix.b + middle.y * matrix.d + matrix.f,
       };
     });
-    expect(point).toBeDefined();
+    const dom = await page.evaluate(() => ({
+      edges: document.querySelectorAll('.react-flow__edge').length,
+      handles: [...document.querySelectorAll('.react-flow__handle')].map(
+        (handle) =>
+          (handle.getAttribute('data-handleid') ?? '?') +
+          '@' +
+          (handle.getAttribute('data-nodeid') ?? '?'),
+      ),
+    }));
+    expect(point, JSON.stringify({ dom, logs })).toBeDefined();
     await page.mouse.click(point!.x, point!.y);
     await expect(page.getByTestId('inspector')).toContainText('Connection', {
       timeout: 1000,
