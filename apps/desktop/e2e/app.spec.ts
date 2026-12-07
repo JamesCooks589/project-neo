@@ -259,15 +259,23 @@ test('connects steps by dragging and deletes a connection', async () => {
   ).toHaveValue('passed');
   await expect(page.getByTestId('edit-status')).toContainText('Ready to run');
 
-  // The connection runs straight down, between the two steps. The board may
-  // still be settling after the change, so measure again until it selects.
+  // Click the middle of the connection's path, measured on screen. The board
+  // may still be settling after the change, so measure again until it selects.
   await expect(async () => {
-    const from = (await page.getByTestId('node-assert_1').boundingBox())!;
-    const to = (await page.getByTestId('node-passed').boundingBox())!;
-    await page.mouse.click(
-      from.x + from.width / 2,
-      (from.y + from.height + to.y) / 2,
-    );
+    const point = await page.evaluate(() => {
+      const path = document.querySelector<SVGPathElement>(
+        '.react-flow__edge path.react-flow__edge-path',
+      );
+      const matrix = path?.getScreenCTM();
+      if (path == null || matrix == null) return undefined;
+      const middle = path.getPointAtLength(path.getTotalLength() / 2);
+      return {
+        x: middle.x * matrix.a + middle.y * matrix.c + matrix.e,
+        y: middle.x * matrix.b + middle.y * matrix.d + matrix.f,
+      };
+    });
+    expect(point).toBeDefined();
+    await page.mouse.click(point!.x, point!.y);
     await expect(page.getByTestId('inspector')).toContainText('Connection', {
       timeout: 1000,
     });
@@ -417,8 +425,16 @@ test('creates an environment with a secret and sends a request with it', async (
     .getByRole('dialog')
     .getByRole('button', { name: 'Create' })
     .click();
+  // Wait for the new environment itself; the demo one is at rev 1 too.
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByTestId('environment-staging')).toHaveClass(
+    /is-current/,
+  );
   const status = page.getByTestId('environment-status');
   await expect(status).toHaveText('rev 1');
+  await expect(values.getByLabel('Value 1', { exact: true })).toHaveValue(
+    'https://',
+  );
   await values.getByLabel('Value 1', { exact: true }).fill(baseUrl);
   await values.getByRole('button', { name: 'Add value' }).click();
   await values.getByLabel('Value 2 name').fill('retries');
