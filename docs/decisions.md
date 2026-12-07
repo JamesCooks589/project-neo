@@ -228,4 +228,8 @@ installers and MCP integration are not implemented yet.
   page never holds their values after sending them.
 - **References:** The editor lists which requests and workflows use each
   value and secret, from value specs outside literals and from workflows'
-  environmentRequirements, and offers names that are used but not set.
+  environmentRequirements, and offers names that are used but not set.- **Board handles:** Edit mode resizes and moves handles with CSS while
+  steps keep their size, and React Flow measures handles only on resize. On
+  slow machines a new connection could be left unmeasured and not drawn, so
+  steps now ask React Flow to measure again when editing, direction or ports
+  change. React Flow's warnings, which production builds drop, are logged.
