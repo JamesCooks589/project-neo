@@ -1,7 +1,8 @@
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, dialog, session } from 'electron';
+import { app, BrowserWindow, dialog, safeStorage, session } from 'electron';
 import { registerIpc } from './ipc';
+import type { Cipher } from './secrets';
 import { openWorkspace, type Workspace } from './workspace';
 
 // Tests and side-by-side profiles use their own data folder.
@@ -39,7 +40,7 @@ function createWindow() {
     const choice = dialog.showMessageBoxSync(window!, {
       type: 'warning',
       title: 'Unsaved changes',
-      message: 'This workflow has unsaved changes.',
+      message: 'You have unsaved changes.',
       detail: 'Closing now discards them.',
       buttons: ['Discard changes', 'Keep editing'],
       defaultId: 1,
@@ -52,14 +53,41 @@ function createWindow() {
   void window.loadFile(page);
 }
 
+/**
+ * Secrets are encrypted with the OS keychain: DPAPI on Windows, Keychain on
+ * macOS, and the desktop's secret service on Linux. Without a secret service,
+ * Linux falls back to a fixed key, which only hides values from casual view.
+ */
+function keychain(): { cipher?: Cipher; cipherWarning?: string } {
+  if (!safeStorage.isEncryptionAvailable()) return {};
+  const cipher: Cipher = {
+    encrypt: (text) => safeStorage.encryptString(text),
+    decrypt: (data) => safeStorage.decryptString(data),
+  };
+  if (
+    process.platform === 'linux' &&
+    ['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())
+  )
+    return {
+      cipher,
+      cipherWarning:
+        'No system keyring was found, so secrets are only obscured, not securely encrypted.',
+    };
+  return { cipher };
+}
+
 async function start() {
   // No camera, microphone, notifications or similar are ever needed.
   session.defaultSession.setPermissionRequestHandler((_c, _p, grant) =>
     grant(false),
   );
-  workspace = await openWorkspace(app.getPath('userData'));
+  workspace = await openWorkspace(app.getPath('userData'), {
+    ...keychain(),
+    onProblem: (problem) => console.error(problem),
+  });
   stopIpc = registerIpc(
     workspace.service,
+    workspace.secrets,
     (event) => event.senderFrame?.url === pageUrl,
     () => window?.webContents,
   );

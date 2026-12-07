@@ -44,10 +44,38 @@ export interface DesktopApi {
   saveWorkflow(workflow: Workflow, expectedRevision: number): Promise<Workflow>;
   deleteWorkflow(workflowId: string, expectedRevision: number): Promise<void>;
   listEnvironments(): Promise<Environment[]>;
+  /** Checks an unsaved environment draft. */
+  checkEnvironment(environment: Environment): Promise<ValidationIssue[]>;
+  createEnvironment(environment: Environment): Promise<Environment>;
+  /** Fails with REVISION_CONFLICT if the environment was saved since. */
+  saveEnvironment(
+    environment: Environment,
+    expectedRevision: number,
+  ): Promise<Environment>;
+  /** Also removes the environment's secrets. */
+  deleteEnvironment(
+    environmentId: string,
+    expectedRevision: number,
+  ): Promise<void>;
+  /** Whether secrets can be stored here, and how well they are protected. */
+  secretProtection(): Promise<SecretProtection>;
+  /** The names of an environment's secrets. Values never leave the app. */
+  listSecrets(environmentId: string): Promise<string[]>;
+  /** Stores or replaces a secret. Fails with NOT_FOUND for no environment. */
+  setSecret(environmentId: string, name: string, value: string): Promise<void>;
+  deleteSecret(environmentId: string, name: string): Promise<void>;
   startRun(options: StartRunOptions): Promise<{ runId: string }>;
   cancelRun(runId: string): Promise<boolean>;
   listRuns(query?: RunQuery): Promise<RunSummary[]>;
   getRun(runId: string): Promise<RunRecord>;
+}
+
+/** How well secret values are protected on this machine. */
+export interface SecretProtection {
+  /** False when no encryption is available; secrets cannot be stored. */
+  available: boolean;
+  /** Set when values are stored with weak protection. */
+  warning?: string;
 }
 
 export type ApiMethod = keyof DesktopApi;
@@ -66,6 +94,14 @@ export const apiMethods: readonly ApiMethod[] = [
   'saveWorkflow',
   'deleteWorkflow',
   'listEnvironments',
+  'checkEnvironment',
+  'createEnvironment',
+  'saveEnvironment',
+  'deleteEnvironment',
+  'secretProtection',
+  'listSecrets',
+  'setSecret',
+  'deleteSecret',
   'startRun',
   'cancelRun',
   'listRuns',

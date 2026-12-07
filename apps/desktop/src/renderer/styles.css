@@ -1045,3 +1045,120 @@ label.check {
   background: none;
   color: var(--failed);
 }
+
+/* Environments */
+.environments {
+  grid-template-columns: 250px minmax(0, 1fr) 380px;
+}
+.environments .request-list li button {
+  grid-template-columns: 1fr;
+}
+.environments .request-list .request-path {
+  grid-column: 1;
+}
+.env-row {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) 90px minmax(0, 1.4fr) auto;
+  gap: 4px 8px;
+  align-items: center;
+}
+.env-users {
+  grid-column: 1 / -1;
+  font-size: 11px;
+}
+.missing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.missing p {
+  width: 100%;
+  margin: 0;
+}
+.missing > button:not(.chip),
+.secret-list button,
+.secret-form button {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-weight: 600;
+  cursor: pointer;
+}
+button.chip {
+  padding: 2px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.environments button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.secret-form button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.secret-list button.danger-outline {
+  background: none;
+  color: var(--failed);
+}
+.secrets-panel .tab-body {
+  padding: 12px 16px;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+.secret-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.secret-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.secret-list li div {
+  display: grid;
+  min-width: 0;
+}
+.secret-list small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11px;
+}
+.secret-mask {
+  color: var(--muted);
+  letter-spacing: 2px;
+}
+.secret-form {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.secret-form input {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: 13px;
+}
+.secret-form button.primary {
+  justify-self: start;
+}

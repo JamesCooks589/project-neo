@@ -4,6 +4,7 @@ import { type AppService, openAppService } from '@project-neo/app-service';
 import { startFixture } from '@project-neo/fixture-api';
 import { createUndiciTransport } from '@project-neo/http-adapter';
 import { openSqliteStore } from '@project-neo/sqlite-store';
+import { type Cipher, openSecretStore, type SecretStore } from './secrets';
 
 // apps/desktop/dist/src/main -> repository root. Packaging will bundle it.
 const exampleBundle = resolve(
@@ -15,8 +16,17 @@ const demoPort = 4317;
 
 export interface Workspace {
   service: AppService;
+  secrets: SecretStore;
   databasePath: string;
   close(): Promise<void>;
+}
+
+export interface WorkspaceOptions {
+  /** Encrypts secrets; without one, secrets cannot be stored. */
+  cipher?: Cipher | undefined;
+  /** Shown when the cipher protects secrets only weakly. */
+  cipherWarning?: string | undefined;
+  onProblem?: (message: string) => void;
 }
 
 /** The local demo API: the usual port when free, otherwise any free port. */
@@ -54,16 +64,49 @@ async function seed(service: AppService, baseUrl: string) {
     );
 }
 
-export async function openWorkspace(directory: string): Promise<Workspace> {
+export async function openWorkspace(
+  directory: string,
+  options: WorkspaceOptions = {},
+): Promise<Workspace> {
   mkdirSync(directory, { recursive: true });
   const databasePath = join(directory, 'workspace.db');
+  const secrets = openSecretStore(
+    join(directory, 'secrets.json'),
+    options.cipher,
+    {
+      ...(options.cipherWarning === undefined
+        ? {}
+        : { warning: options.cipherWarning }),
+      ...(options.onProblem === undefined
+        ? {}
+        : { onProblem: options.onProblem }),
+    },
+  );
   const store = await openSqliteStore(databasePath);
   const http = createUndiciTransport();
   const fixture = await startDemoFixture();
-  const service = await openAppService({ store, http });
+  // Secrets belong to an environment; without one, none are found.
+  const service = await openAppService({
+    store,
+    http,
+    resolveSecret: async (name, context) =>
+      context.environmentId === undefined
+        ? undefined
+        : secrets.get(context.environmentId, name),
+  });
+  // An environment's secrets go when it does.
+  const unsubscribe = service.subscribe((event) => {
+    if (
+      event.type === 'definition.changed' &&
+      event.kind === 'environment' &&
+      event.change === 'deleted'
+    )
+      secrets.removeEnvironment(event.id);
+  });
   try {
     await seed(service, fixture.baseUrl);
   } catch (error) {
+    unsubscribe();
     await service.close();
     store.close();
     await Promise.allSettled([http.close(), fixture.close()]);
@@ -71,8 +114,10 @@ export async function openWorkspace(directory: string): Promise<Workspace> {
   }
   return {
     service,
+    secrets,
     databasePath,
     async close() {
+      unsubscribe();
       // Runs finish and are stored before their connections go away.
       await service.close();
       store.close();

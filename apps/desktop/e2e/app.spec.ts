@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -373,4 +373,109 @@ test('creates, tries and saves a request, and opens one from the board', async (
     .click();
   await expect(page.getByTestId('request-req_echo_test')).toHaveCount(0);
   await closeApp(app);
+});
+
+test('creates an environment with a secret and sends a request with it', async () => {
+  const app = await launch();
+  const page = await app.firstWindow();
+  await expect(page.getByTestId('node-create_job')).toBeVisible();
+
+  // A saved request that needs a bearer token secret.
+  await page.getByRole('tab', { name: 'Requests' }).click();
+  await page.getByRole('button', { name: 'New' }).click();
+  await page.getByRole('dialog').getByLabel('Name').fill('Echo secured');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Create' })
+    .click();
+  const form = page.getByTestId('request-form');
+  await expect(form.getByLabel('Request name')).toHaveValue('Echo secured');
+  await form.getByLabel('Method').selectOption('POST');
+  await form.getByLabel('Path').fill('/echo');
+  await form.getByLabel('Body type').selectOption('json');
+  await form.getByLabel('Authentication type').selectOption('bearer');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByTestId('request-status')).toHaveText('rev 2');
+
+  // The demo environment shows where the built-in API runs.
+  await page.getByRole('tab', { name: 'Environments' }).click();
+  await page.getByTestId('environment-demo-fixture').click();
+  const values = page.getByTestId('values');
+  const baseUrl = await values
+    .getByLabel('Value 1', { exact: true })
+    .inputValue();
+  expect(baseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+
+  await page.getByRole('button', { name: 'New' }).click();
+  await page.getByRole('dialog').getByLabel('Name').fill('Staging');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Create' })
+    .click();
+  const status = page.getByTestId('environment-status');
+  await expect(status).toHaveText('rev 1');
+  await values.getByLabel('Value 1', { exact: true }).fill(baseUrl);
+  await values.getByRole('button', { name: 'Add value' }).click();
+  await values.getByLabel('Value 2 name').fill('retries');
+  await values.getByLabel('Value 2 type').selectOption('json');
+  await values.getByLabel('Value 2', { exact: true }).fill('{');
+  await expect(values.getByText('Not valid JSON yet.')).toBeVisible();
+  await values.getByLabel('Value 2', { exact: true }).fill('3');
+  await expect(status).toContainText('unsaved changes');
+  await expect(page.getByRole('tab', { name: 'Environments •' })).toBeVisible();
+  await page.keyboard.press('Control+s');
+  await expect(status).toHaveText('rev 2');
+
+  // The request's secret is suggested; once stored, its value is never shown.
+  const secrets = page.getByTestId('secrets-panel');
+  await secrets.getByRole('button', { name: '+ token' }).click();
+  await expect(secrets.getByLabel('Secret name')).toHaveValue('token');
+  await secrets.getByLabel('Secret value').fill('tok-e2e-123');
+  await secrets.getByRole('button', { name: 'Add secret' }).click();
+  await expect(secrets.getByTestId('secret-token')).toContainText(
+    'Used by Echo secured',
+  );
+  await expect(secrets.getByLabel('Secret value')).toHaveValue('');
+  await expect(secrets.getByRole('button', { name: '+ token' })).toHaveCount(0);
+  await capture(page, 'environments.png');
+
+  // Sending with Staging uses its secret, and the response hides it.
+  await page.getByRole('tab', { name: 'Requests' }).click();
+  await page
+    .getByLabel('Environment', { exact: true })
+    .selectOption({ label: 'Staging' });
+  const panel = page.getByTestId('send-panel');
+  await panel.getByRole('button', { name: 'Send' }).click();
+  await expect(panel.getByTestId('response-status')).toHaveText('200');
+  await expect(panel.getByTestId('response-body')).toContainText(
+    '"authorization"',
+  );
+  expect(await page.content()).not.toContain('tok-e2e-123');
+
+  // Deleting the environment removes its secrets too.
+  await page.getByRole('tab', { name: 'Environments' }).click();
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Delete' })
+    .click();
+  await expect(page.getByTestId('environment-staging')).toHaveCount(0);
+  await closeApp(app);
+
+  const store = await openSqliteStore(join(userData, 'workspace.db'));
+  try {
+    const service = await openAppService({
+      store,
+      http: { execute: () => Promise.reject(new Error('offline')) },
+    });
+    expect((await service.environments.list()).map((item) => item.id)).toEqual([
+      'demo-fixture',
+    ]);
+    await service.close();
+  } finally {
+    store.close();
+  }
+  expect(readFileSync(join(userData, 'secrets.json'), 'utf8')).not.toContain(
+    'staging',
+  );
 });
