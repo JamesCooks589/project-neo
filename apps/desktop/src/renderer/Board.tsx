@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useMemo } from 'react';
+import { type CSSProperties, useEffect, useLayoutEffect, useMemo } from 'react';
 import {
   Background,
   Controls,
@@ -10,6 +10,7 @@ import {
   Position,
   ReactFlow,
   useReactFlow,
+  useUpdateNodeInternals,
 } from '@xyflow/react';
 import type {
   RequestDefinition,
@@ -94,6 +95,20 @@ function DropTarget({ direction }: { direction: FlowDirection }) {
   );
 }
 
+/**
+ * React Flow measures handles only when a step changes size, but editing
+ * moves and resizes them without resizing the step. Without measuring again,
+ * a connection can be left without the handle positions it needs and is not
+ * drawn at all.
+ */
+function useMeasuredHandles(id: string, data: StepData) {
+  const update = useUpdateNodeInternals();
+  const ports = outputPorts[data.node.type].join(' ');
+  useLayoutEffect(() => {
+    update(id);
+  }, [update, id, data.editing, data.direction, ports]);
+}
+
 /** One source handle per output port, spread along the step's exit side. */
 function Ports({ data }: { data: StepData }) {
   const ports = outputPorts[data.node.type];
@@ -130,6 +145,7 @@ function classes(data: StepData, base: string) {
 
 function StepCard({ id, data }: NodeProps<StepNode>) {
   const { node, request, state } = data;
+  useMeasuredHandles(id, data);
   return (
     <div
       className={classes(
@@ -159,6 +175,7 @@ function StepCard({ id, data }: NodeProps<StepNode>) {
 
 function RepeatGroup({ id, data }: NodeProps<StepNode>) {
   const { node, state } = data;
+  useMeasuredHandles(id, data);
   return (
     <div
       className={classes(data, 'repeat')}
@@ -340,6 +357,9 @@ export function Board({
         onSelectNode(undefined);
         onSelectEdge?.(undefined);
       }}
+      // Production builds drop React Flow's warnings, such as an edge that
+      // cannot be drawn; keep them visible.
+      onError={(code, text) => console.warn('React Flow ' + code + ': ' + text)}
       proOptions={{ hideAttribution: true }}
     >
       <FitToLayout width={layout.width} height={layout.height} />
