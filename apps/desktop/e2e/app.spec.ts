@@ -446,7 +446,13 @@ test('creates an environment with a secret and sends a request with it', async (
     .selectOption({ label: 'Staging' });
   const panel = page.getByTestId('send-panel');
   await panel.getByRole('button', { name: 'Send' }).click();
-  await expect(panel.getByTestId('response-status')).toHaveText('200');
+  const sentStatus = panel.getByTestId('response-status');
+  await expect(sentStatus).toBeVisible();
+  // On failure, show the error the panel reports.
+  expect(
+    await sentStatus.textContent(),
+    (await panel.getByTestId('send-result').textContent()) ?? '',
+  ).toBe('200');
   await expect(panel.getByTestId('response-body')).toContainText(
     '"authorization"',
   );
