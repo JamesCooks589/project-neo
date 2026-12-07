@@ -59,6 +59,9 @@ function createWindow() {
  * Linux falls back to a fixed key, which only hides values from casual view.
  */
 function keychain(): { cipher?: Cipher; cipherWarning?: string } {
+  // Linux without a secret service needs opting in to the fixed key.
+  if (process.platform === 'linux' && !safeStorage.isEncryptionAvailable())
+    safeStorage.setUsePlainTextEncryption(true);
   if (!safeStorage.isEncryptionAvailable()) return {};
   const cipher: Cipher = {
     encrypt: (text) => safeStorage.encryptString(text),
