@@ -425,6 +425,7 @@ test('creates an environment with a secret and sends a request with it', async (
   await expect(page.getByRole('tab', { name: 'Environments •' })).toBeVisible();
   await page.keyboard.press('Control+s');
   await expect(status).toHaveText('rev 2');
+  await expect(page.getByTestId('environment-staging')).toContainText(baseUrl);
 
   // The request's secret is suggested; once stored, its value is never shown.
   const secrets = page.getByTestId('secrets-panel');

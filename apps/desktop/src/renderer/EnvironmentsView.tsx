@@ -671,7 +671,12 @@ export function EnvironmentsView({
                 </button>
               </div>
             ) : null}
-            <div className="request-form" data-testid="environment-form">
+            <div
+              // Rows keep typed text, so each environment gets fresh ones.
+              key={draft.id}
+              className="request-form"
+              data-testid="environment-form"
+            >
               <TextField
                 label="Environment name"
                 value={draft.name}
