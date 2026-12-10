@@ -38,7 +38,7 @@ const record = await run.done;
 | workflows    | the same, plus validate and check                                          |
 | environments | the same, plus check; named sets of non-secret values                      |
 | runs         | start, cancel, active, list (newest first), get                            |
-| bundles      | importBundle, exportBundle                                                 |
+| bundles      | importBundle, previewImport, exportBundle                                  |
 | events       | subscribe to definition changes, run start, live run events and run finish |
 
 ## Rules
@@ -65,7 +65,10 @@ const record = await run.done;
 - **Import:** A bundle must be fully valid. Identical definitions are left
   unchanged. Different definitions with the same IDs fail with ALREADY_EXISTS
   and nothing is written, unless replace is set, in which case they become the
-  next revision. New definitions start at revision 1.
+  next revision. New definitions start at revision 1. previewImport reports
+  the same per-definition changes without writing anything, together with
+  every secret and environment value the bundle references (from
+  workflow-core's bundleReferences), so a host can warn before importing.
 - **Runs:** The workflow and its requests are read together under the write
   lock, so a run never mixes revisions. The engine freezes that snapshot, so
   later edits only affect later runs. A run record is stored as running when it

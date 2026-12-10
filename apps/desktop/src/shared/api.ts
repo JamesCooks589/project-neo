@@ -1,5 +1,7 @@
 import type {
   Environment,
+  ImportPreview,
+  ImportResult,
   RunQuery,
   RunRecord,
   RunSummary,
@@ -8,10 +10,12 @@ import type {
   StartRunOptions,
 } from '@project-neo/app-service';
 import type {
+  BundleReference,
   RequestDefinition,
   SendResult,
   ValidationIssue,
   Workflow,
+  WorkflowBundle,
 } from '@project-neo/workflow-core';
 
 /** IPC channel names. The sandboxed preload repeats these literally. */
@@ -43,6 +47,20 @@ export interface DesktopApi {
   /** Fails with REVISION_CONFLICT if the workflow was saved since. */
   saveWorkflow(workflow: Workflow, expectedRevision: number): Promise<Workflow>;
   deleteWorkflow(workflowId: string, expectedRevision: number): Promise<void>;
+  /** The bundle a workflow would export as. Fails with NOT_RUNNABLE. */
+  exportBundle(workflowId: string): Promise<WorkflowBundle>;
+  /** Asks where to save and writes the export; null if cancelled. */
+  saveExport(workflowId: string): Promise<string | null>;
+  /**
+   * Asks for a file and checks it without importing; null if cancelled.
+   * Fails with INVALID_FILE or INVALID_DEFINITION.
+   */
+  chooseImport(): Promise<ImportCheck | null>;
+  /**
+   * Imports the file last checked, by its token. Fails with ALREADY_EXISTS
+   * unless replace is set, or IMPORT_EXPIRED for an older token.
+   */
+  confirmImport(token: string, replace: boolean): Promise<ImportResult>;
   listEnvironments(): Promise<Environment[]>;
   /** Checks an unsaved environment draft. */
   checkEnvironment(environment: Environment): Promise<ValidationIssue[]>;
@@ -78,6 +96,19 @@ export interface SecretProtection {
   warning?: string;
 }
 
+/** A file checked for import: what it would change and what it needs. */
+export interface ImportCheck {
+  token: string;
+  fileName: string;
+  bundle: WorkflowBundle;
+  changes: ImportPreview['changes'];
+  references: BundleReference[];
+  /** Each referenced secret, with the environments that already have it. */
+  secretsIn: { name: string; environments: string[] }[];
+  /** Each referenced environment value, with the environments that set it. */
+  valuesIn: { name: string; environments: string[] }[];
+}
+
 export type ApiMethod = keyof DesktopApi;
 
 export const apiMethods: readonly ApiMethod[] = [
@@ -93,6 +124,10 @@ export const apiMethods: readonly ApiMethod[] = [
   'createWorkflow',
   'saveWorkflow',
   'deleteWorkflow',
+  'exportBundle',
+  'saveExport',
+  'chooseImport',
+  'confirmImport',
   'listEnvironments',
   'checkEnvironment',
   'createEnvironment',

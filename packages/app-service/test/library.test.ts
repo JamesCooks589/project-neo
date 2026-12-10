@@ -269,6 +269,62 @@ describe('bundle import and export', () => {
     });
   });
 
+  test('previews an import without writing anything', async () => {
+    const { service, events } = await withExample();
+    const changed = fastExample();
+    changed.requests[2]!.name = 'Fetch result (renamed)';
+    changed.requests[0]!.auth = {
+      kind: 'bearer',
+      token: { kind: 'secret', name: 'api_token' },
+    } as never;
+    const preview = await service.previewImport(changed);
+    expect(preview.changes).toEqual([
+      {
+        kind: 'request',
+        id: 'req_create_job',
+        name: 'Create job',
+        change: 'updated',
+      },
+      {
+        kind: 'request',
+        id: 'req_get_job',
+        name: 'Get job status',
+        change: 'unchanged',
+      },
+      {
+        kind: 'request',
+        id: 'req_get_result',
+        name: 'Fetch result (renamed)',
+        change: 'updated',
+      },
+      expect.objectContaining({ kind: 'workflow', change: 'unchanged' }),
+    ]);
+    expect(
+      preview.references.filter((reference) => reference.kind === 'secret'),
+    ).toEqual([
+      {
+        kind: 'secret',
+        name: 'api_token',
+        requestId: 'req_create_job',
+        path: ['auth', 'token'],
+      },
+    ]);
+    expect(preview.bundle.workflow.id).toBe('wf_job_polling');
+    expect(events).toEqual([]);
+    expect((await service.requests.get('req_get_result')).revision).toBe(1);
+
+    const { service: empty } = await open();
+    const fresh = await empty.previewImport(fastExample());
+    expect(fresh.changes.every((change) => change.change === 'created')).toBe(
+      true,
+    );
+    const bad = fastExample();
+    bad.workflow.entryNodeId = 'missing_node';
+    expect((await serviceError(empty.previewImport(bad))).code).toBe(
+      'INVALID_DEFINITION',
+    );
+  });
+
   test('rejects an invalid bundle before writing anything', async () => {
     const { service } = await open();
     const bundle = fastExample();

@@ -8,7 +8,9 @@ import type {
   RequestDefinition,
   ValidationIssue,
   Workflow,
+  WorkflowBundle,
 } from '@project-neo/workflow-core';
+import type { ImportCheck } from '../shared/api';
 import { nodeKindLabels } from '../shared/describe';
 import {
   addableTypes,
@@ -43,6 +45,11 @@ import {
 import { ApiCallError, api, onServiceEvent } from './api';
 import { Board, type EdgeRef } from './Board';
 import { DeleteWorkflowDialog, NewWorkflowDialog } from './Dialogs';
+import {
+  ExportDialog,
+  ImportDialog,
+  ImportProblemDialog,
+} from './ImportExport';
 import { Inspector } from './Inspector';
 import { Panel, type PanelTab } from './Panel';
 import { EnvironmentsView } from './EnvironmentsView';
@@ -61,6 +68,11 @@ function isTyping(target: EventTarget | null) {
 }
 
 type Screen = 'workflows' | 'requests' | 'environments';
+type Transfer =
+  | { kind: 'export'; bundle: WorkflowBundle }
+  | { kind: 'import'; check: ImportCheck }
+  | { kind: 'problem'; message: string; issues: ValidationIssue[] };
+type Notice = { text: string; secrets: string[] };
 const screens: { name: Screen; label: string }[] = [
   { name: 'workflows', label: 'Workflows' },
   { name: 'requests', label: 'Requests' },
@@ -86,6 +98,9 @@ export function App() {
   const [draftIssues, setDraftIssues] = useState<ValidationIssue[]>([]);
   const [selectedEdge, setSelectedEdge] = useState<EdgeRef & { id: string }>();
   const [dialog, setDialog] = useState<'new' | 'delete'>();
+  // Import and export: the dialog shown, and what happened afterwards.
+  const [transfer, setTransfer] = useState<Transfer>();
+  const [notice, setNotice] = useState<Notice>();
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
   // The request library view and whether it has unsaved edits.
@@ -300,6 +315,52 @@ export function App() {
     setEditor((current) => current && settle(current));
   };
 
+  async function startImport() {
+    setNotice(undefined);
+    try {
+      const check = await api.chooseImport();
+      if (check !== null) setTransfer({ kind: 'import', check });
+    } catch (failure) {
+      const invalid =
+        failure instanceof ApiCallError &&
+        failure.code === 'INVALID_DEFINITION';
+      setTransfer({
+        kind: 'problem',
+        message: invalid
+          ? 'This file is not a valid Project Neo workflow. Nothing was imported.'
+          : message(failure),
+        issues: failure instanceof ApiCallError ? failure.issues : [],
+      });
+    }
+  }
+
+  async function finishImport(check: ImportCheck, replace: boolean) {
+    const result = await api.confirmImport(check.token, replace);
+    setTransfer(undefined);
+    await loadLibrary();
+    setWorkflowId(result.workflow.id);
+    setScreen('workflows');
+    setNotice({
+      text: 'Imported ' + result.workflow.name + '.',
+      secrets: check.secretsIn
+        .filter((item) => item.environments.length === 0)
+        .map((item) => item.name),
+    });
+  }
+
+  async function startExport() {
+    if (workflow === undefined) return;
+    setNotice(undefined);
+    try {
+      setTransfer({
+        kind: 'export',
+        bundle: await api.exportBundle(workflow.id),
+      });
+    } catch (failure) {
+      setError(message(failure));
+    }
+  }
+
   function startEdit() {
     if (workflow === undefined) return;
     setDraftIssues(issues);
@@ -483,6 +544,7 @@ export function App() {
             <label>
               <span>Workflow</span>
               <select
+                aria-label="Workflow"
                 value={workflowId ?? ''}
                 disabled={dirty}
                 title={
@@ -575,10 +637,29 @@ export function App() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => void startImport()}
+                  title="Import a workflow from a file"
+                >
+                  Import…
+                </button>
+                <button
+                  type="button"
                   disabled={workflow === undefined || running}
                   onClick={startEdit}
                 >
                   Edit
+                </button>
+                <button
+                  type="button"
+                  disabled={workflow === undefined || issues.length > 0}
+                  title={
+                    issues.length > 0
+                      ? 'Fix this workflow’s issues before exporting it.'
+                      : 'Export this workflow to a file'
+                  }
+                  onClick={() => void startExport()}
+                >
+                  Export…
                 </button>
                 {environmentSelect}
                 <button
@@ -626,6 +707,34 @@ export function App() {
             <button type="button" onClick={() => setError(undefined)}>
               Dismiss
             </button>
+          </div>
+        )}
+        {notice === undefined ? null : (
+          <div className="banner info" role="status" data-testid="notice">
+            <span>
+              {notice.text}
+              {notice.secrets.length === 0
+                ? ''
+                : ' It needs values for ' +
+                  notice.secrets.join(', ') +
+                  '; ask whoever sent you the file where to find them.'}
+            </span>
+            <span>
+              {notice.secrets.length === 0 ? null : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotice(undefined);
+                    setScreen('environments');
+                  }}
+                >
+                  Add them in Environments
+                </button>
+              )}
+              <button type="button" onClick={() => setNotice(undefined)}>
+                Dismiss
+              </button>
+            </span>
           </div>
         )}
         {editing &&
@@ -766,6 +875,33 @@ export function App() {
             setDraftIssues([]);
             setEditor(startEditing(created));
           }}
+        />
+      ) : null}
+      {transfer?.kind === 'export' ? (
+        <ExportDialog
+          bundle={transfer.bundle}
+          onCancel={() => setTransfer(undefined)}
+          onExport={async () => {
+            const path = await api.saveExport(transfer.bundle.workflow.id);
+            setTransfer(undefined);
+            if (path !== null)
+              setNotice({ text: 'Exported to ' + path + '.', secrets: [] });
+          }}
+        />
+      ) : null}
+      {transfer?.kind === 'import' ? (
+        <ImportDialog
+          check={transfer.check}
+          workflows={workflows}
+          onCancel={() => setTransfer(undefined)}
+          onImport={(replace) => finishImport(transfer.check, replace)}
+        />
+      ) : null}
+      {transfer?.kind === 'problem' ? (
+        <ImportProblemDialog
+          message={transfer.message}
+          issues={transfer.issues}
+          onClose={() => setTransfer(undefined)}
         />
       ) : null}
       {dialog === 'delete' && editor !== undefined ? (

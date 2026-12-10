@@ -233,3 +233,25 @@ installers and MCP integration are not implemented yet.
   slow machines a new connection could be left unmeasured and not drawn, so
   steps now ask React Flow to measure again when editing, direction or ports
   change. React Flow's warnings, which production builds drop, are logged.
+
+## 2026-12-10: import and export
+
+- **Preview first:** The service gained previewImport, which validates a
+  bundle and reports what importing it would change without writing, so the
+  app can show new, unchanged and overwritten definitions before asking.
+  Overwriting stays opt-in, as importBundle's replace already required.
+- **Secrets in files:** Bundles carry secret names, never values. On import
+  the app lists each secret, where it is used and which environments
+  already have it, and tells the user to ask the sender where to find the
+  values. workflow-core gained bundleReferences, which finds secret and
+  environment references in requests and steps, including loop bodies, and
+  ignores look-alikes inside literal values.
+- **Typed credentials:** A bearer token, password or API key, or a header or
+  query parameter with a credential-like name, given as fixed text would be
+  exported as it is. The export dialog warns about these rather than
+  refusing, since some are harmless test values.
+- **Files in the main process:** Open and save dialogs and file access stay
+  in the main process. The checked bundle is kept there under a token, and
+  confirming imports exactly that bundle. Files over 10 MB are refused, a
+  UTF-8 byte order mark is accepted, and exports are written to a temporary
+  file and renamed.
