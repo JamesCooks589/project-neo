@@ -34,7 +34,7 @@ const record = await run.done;
 
 | Area         | Operations                                                                 |
 | ------------ | -------------------------------------------------------------------------- |
-| requests     | list, get, create, update, delete                                          |
+| requests     | list, get, create, update, delete, plus check and send                     |
 | workflows    | the same, plus validate and check                                          |
 | environments | the same; named sets of non-secret values                                  |
 | runs         | start, cancel, active, list (newest first), get                            |
@@ -50,8 +50,16 @@ const record = await run.done;
 - **Drafts:** Saving checks structure only, so an unfinished workflow can be
   saved. workflows.validate returns graph, reference and type issues against
   the current library; workflows.check does the same for an unsaved workflow,
-  such as an editor's draft, without storing it. Starting or exporting a workflow requires it to be valid
-  (NOT_RUNNABLE otherwise, with the issues attached).
+  such as an editor's draft, without storing it. Starting or exporting a
+  workflow requires it to be valid (NOT_RUNNABLE otherwise, with the issues
+  attached). requests.check applies the bundle's request rules to one
+  request on its own.
+- **Trying a request:** requests.send sends a saved request, or an unsaved
+  definition, once against an environment, with optional input values. It
+  uses the same preparation, timeout and redaction as a workflow step, but
+  stores nothing and records no run. Invalid requests fail with NOT_RUNNABLE;
+  secrets are resolved with the request ID as context; close cancels sends
+  in flight.
 - **References:** A saved request used by any workflow, including inside a
   repeat body, can't be deleted (IN_USE, details list the workflows).
 - **Import:** A bundle must be fully valid. Identical definitions are left

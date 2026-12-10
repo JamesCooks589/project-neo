@@ -7,7 +7,7 @@ import {
   settle,
   startEditing,
   undo,
-  workflowAfterReload,
+  selectionAfterReload,
 } from '../src/shared/history';
 import { newWorkflow } from '../src/shared/edit';
 
@@ -74,19 +74,19 @@ describe('edit history', () => {
 
 describe('workflow selection after a reload', () => {
   test('keeps a workflow that still exists, or else shows the first', () => {
-    expect(workflowAfterReload('b', ['a', 'b'], undefined)).toBe('b');
-    expect(workflowAfterReload('gone', ['a', 'b'], undefined)).toBe('a');
-    expect(workflowAfterReload(undefined, ['a'], undefined)).toBe('a');
-    expect(workflowAfterReload(undefined, [], undefined)).toBeUndefined();
+    expect(selectionAfterReload('b', ['a', 'b'], undefined)).toBe('b');
+    expect(selectionAfterReload('gone', ['a', 'b'], undefined)).toBe('a');
+    expect(selectionAfterReload(undefined, ['a'], undefined)).toBe('a');
+    expect(selectionAfterReload(undefined, [], undefined)).toBeUndefined();
   });
 
   test('keeps a deleted workflow selected while it has unsaved edits', () => {
     const editing = startEditing(base);
     const dirty = record(editing, named('Changed'));
-    expect(workflowAfterReload(base.id, ['a'], dirty)).toBe(base.id);
+    expect(selectionAfterReload(base.id, ['a'], dirty)).toBe(base.id);
     // Nothing to lose: move on.
-    expect(workflowAfterReload(base.id, ['a'], editing)).toBe('a');
+    expect(selectionAfterReload(base.id, ['a'], editing)).toBe('a');
     // Edits to a different workflow do not hold this one.
-    expect(workflowAfterReload('other', ['a'], dirty)).toBe('a');
+    expect(selectionAfterReload('other', ['a'], dirty)).toBe('a');
   });
 });

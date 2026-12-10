@@ -2,8 +2,8 @@
 
 Project Neo has a working headless runner, local HTTP fixture, shared
 application service with SQLite storage, and a desktop app that edits, views
-and runs workflows. The next planned milestone is editing saved requests in the
-app.
+and runs workflows and edits and tries saved requests. The next planned
+milestone is managing environments and secrets in the app.
 
 ## Set up and verify
 

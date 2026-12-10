@@ -691,3 +691,36 @@ export function validateWorkflowBundle(input: unknown): ValidationResult {
     ? { ok: true, value: bundle }
     : { ok: false, errors };
 }
+
+const requestOnlyWorkflow = {
+  schemaVersion: 1,
+  id: 'request_check',
+  revision: 1,
+  name: 'Request check',
+  entryNodeId: 'done',
+  nodes: [{ id: 'done', type: 'end', outcome: 'passed' }],
+  edges: [],
+  limits: { maxRunDurationMs: 1, maxNodeInvocations: 1 },
+} as const;
+
+/**
+ * Structural and semantic checks for one saved request on its own, such as
+ * an editor's draft. It applies exactly the bundle's request rules by
+ * checking the request in a minimal bundle; issue paths are relative to the
+ * request. Environment values are not required to be declared, since that
+ * depends on the workflow using the request.
+ */
+export function validateRequestDefinition(input: unknown): ValidationIssue[] {
+  const result = validateWorkflowBundle({
+    bundleVersion: 1,
+    requests: [input],
+    workflow: requestOnlyWorkflow,
+  });
+  if (result.ok) return [];
+  return result.errors
+    .filter((issue) => issue.path[0] === 'requests' && issue.path[1] === 0)
+    .map((issue) => {
+      const { requestId: _requestId, ...rest } = issue;
+      return { ...rest, path: issue.path.slice(2) };
+    });
+}

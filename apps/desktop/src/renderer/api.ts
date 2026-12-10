@@ -35,6 +35,11 @@ function method<K extends ApiMethod>(name: K) {
 export const api: DesktopApi = {
   listWorkflows: method('listWorkflows'),
   listRequests: method('listRequests'),
+  checkRequest: method('checkRequest'),
+  createRequest: method('createRequest'),
+  saveRequest: method('saveRequest'),
+  deleteRequest: method('deleteRequest'),
+  sendRequest: method('sendRequest'),
   validateWorkflow: method('validateWorkflow'),
   checkWorkflow: method('checkWorkflow'),
   createWorkflow: method('createWorkflow'),

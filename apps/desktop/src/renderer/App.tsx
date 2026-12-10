@@ -31,7 +31,7 @@ import {
   settle,
   startEditing,
   undo,
-  workflowAfterReload,
+  selectionAfterReload,
 } from '../shared/history';
 import { groupIssues } from '../shared/issues';
 import {
@@ -45,6 +45,7 @@ import { Board, type EdgeRef } from './Board';
 import { DeleteWorkflowDialog, NewWorkflowDialog } from './Dialogs';
 import { Inspector } from './Inspector';
 import { Panel, type PanelTab } from './Panel';
+import { RequestsView } from './RequestsView';
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
@@ -79,6 +80,10 @@ export function App() {
   const [dialog, setDialog] = useState<'new' | 'delete'>();
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
+  // The request library view and whether it has unsaved edits.
+  const [screen, setScreen] = useState<'workflows' | 'requests'>('workflows');
+  const [requestId, setRequestId] = useState<string>();
+  const [requestsDirty, setRequestsDirty] = useState(false);
   // Library reloads read the editor without being recreated.
   const editorRef = useRef(editor);
   editorRef.current = editor;
@@ -127,7 +132,7 @@ export function App() {
     setEnvironments(nextEnvironments);
     setRequests(nextRequests);
     setWorkflowId((id) =>
-      workflowAfterReload(
+      selectionAfterReload(
         id,
         nextWorkflows.map((item) => item.id),
         editorRef.current,
@@ -368,20 +373,22 @@ export function App() {
   }
 
   // Closing the window with unsaved edits asks first (see main.ts).
+  const unsaved = dirty || requestsDirty;
   useEffect(() => {
-    if (!dirty) return;
+    if (!unsaved) return;
     const guard = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', guard);
     return () => window.removeEventListener('beforeunload', guard);
-  }, [dirty]);
+  }, [unsaved]);
 
   // Keyboard shortcuts read the latest state through a ref.
   const keys = useRef<(event: KeyboardEvent) => void>(() => {});
   keys.current = (event) => {
-    if (editor === undefined || dialog !== undefined) return;
+    if (editor === undefined || dialog !== undefined || screen !== 'workflows')
+      return;
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     if (mod && key === 's') {
@@ -414,249 +421,305 @@ export function App() {
       : undefined;
   const addTypes = addableTypes(anchor?.ownerId);
 
+  const environmentSelect = (
+    <label>
+      <span>Environment</span>
+      <select
+        aria-label="Environment"
+        value={environmentId ?? ''}
+        onChange={(event) => setEnvironmentId(event.target.value)}
+      >
+        {environments.map((item) => (
+          <option key={item.id} value={item.id}>
+            {item.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
   return (
     <div className="app">
       <header className="toolbar">
         <div className="brand">Project Neo</div>
-        <label>
-          <span>Workflow</span>
-          <select
-            value={workflowId ?? ''}
-            disabled={dirty}
-            title={dirty ? 'Save or discard your changes first.' : undefined}
-            onChange={(event) => setWorkflowId(event.target.value)}
-          >
-            {workflows.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name} (rev {item.revision})
-              </option>
-            ))}
-          </select>
-        </label>
-        {editing ? (
+        <div className="view-switch" role="tablist" aria-label="View">
+          {(['workflows', 'requests'] as const).map((name) => (
+            <button
+              key={name}
+              type="button"
+              role="tab"
+              aria-selected={screen === name}
+              onClick={() => setScreen(name)}
+            >
+              {name === 'workflows' ? 'Workflows' : 'Requests'}
+              {(name === 'workflows' ? dirty : requestsDirty) ? ' •' : ''}
+            </button>
+          ))}
+        </div>
+        <div className="spacer" />
+        {screen === 'requests' ? (
+          environmentSelect
+        ) : (
           <>
-            <div className="group" role="group" aria-label="Edit">
-              <button
-                type="button"
-                disabled={editor.past.length === 0}
-                onClick={() => setEditor(undo(editor))}
-                title="Undo (Ctrl+Z)"
-              >
-                Undo
-              </button>
-              <button
-                type="button"
-                disabled={editor.future.length === 0}
-                onClick={() => setEditor(redo(editor))}
-                title="Redo (Ctrl+Y)"
-              >
-                Redo
-              </button>
-            </div>
             <label>
-              <span>
-                {anchor === undefined
-                  ? 'Add step'
-                  : 'Add after ' + (anchor.node.name ?? anchor.node.id)}
-              </span>
+              <span>Workflow</span>
               <select
-                aria-label="Add step"
-                value=""
-                onChange={(event) => addStep(event.target.value as NodeType)}
+                value={workflowId ?? ''}
+                disabled={dirty}
+                title={
+                  dirty ? 'Save or discard your changes first.' : undefined
+                }
+                onChange={(event) => setWorkflowId(event.target.value)}
               >
-                <option value="" disabled>
-                  Choose a type…
-                </option>
-                {addTypes.map((type) => (
-                  <option key={type} value={type}>
-                    {nodeKindLabels[type]}
+                {workflows.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name} (rev {item.revision})
                   </option>
                 ))}
               </select>
             </label>
-            {dirty ? (
+            {editing ? (
               <>
-                <button type="button" onClick={discard}>
-                  Discard
+                <div className="group" role="group" aria-label="Edit">
+                  <button
+                    type="button"
+                    disabled={editor.past.length === 0}
+                    onClick={() => setEditor(undo(editor))}
+                    title="Undo (Ctrl+Z)"
+                  >
+                    Undo
+                  </button>
+                  <button
+                    type="button"
+                    disabled={editor.future.length === 0}
+                    onClick={() => setEditor(redo(editor))}
+                    title="Redo (Ctrl+Y)"
+                  >
+                    Redo
+                  </button>
+                </div>
+                <label>
+                  <span>
+                    {anchor === undefined
+                      ? 'Add step'
+                      : 'Add after ' + (anchor.node.name ?? anchor.node.id)}
+                  </span>
+                  <select
+                    aria-label="Add step"
+                    value=""
+                    onChange={(event) =>
+                      addStep(event.target.value as NodeType)
+                    }
+                  >
+                    <option value="" disabled>
+                      Choose a type…
+                    </option>
+                    {addTypes.map((type) => (
+                      <option key={type} value={type}>
+                        {nodeKindLabels[type]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {dirty ? (
+                  <>
+                    <button type="button" onClick={discard}>
+                      Discard
+                    </button>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={saving}
+                      onClick={() => void save()}
+                      title="Save (Ctrl+S)"
+                    >
+                      Save
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => {
+                      setEditor(undefined);
+                      setSelectedEdge(undefined);
+                    }}
+                  >
+                    Done
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <button type="button" onClick={() => setDialog('new')}>
+                  New
                 </button>
                 <button
                   type="button"
-                  className="primary"
-                  disabled={saving}
-                  onClick={() => void save()}
-                  title="Save (Ctrl+S)"
+                  disabled={workflow === undefined || running}
+                  onClick={startEdit}
                 >
-                  Save
+                  Edit
+                </button>
+                {environmentSelect}
+                <button
+                  type="button"
+                  className={running ? 'danger' : 'primary'}
+                  disabled={
+                    starting ||
+                    (!running && (workflow === undefined || issues.length > 0))
+                  }
+                  onClick={() => void runOrCancel()}
+                >
+                  {running ? 'Cancel' : 'Run'}
                 </button>
               </>
-            ) : (
-              <button
-                type="button"
-                className="primary"
-                onClick={() => {
-                  setEditor(undefined);
-                  setSelectedEdge(undefined);
-                }}
-              >
-                Done
-              </button>
             )}
-          </>
-        ) : (
-          <>
-            <button type="button" onClick={() => setDialog('new')}>
-              New
-            </button>
-            <button
-              type="button"
-              disabled={workflow === undefined || running}
-              onClick={startEdit}
-            >
-              Edit
-            </button>
-            <label>
-              <span>Environment</span>
-              <select
-                value={environmentId ?? ''}
-                onChange={(event) => setEnvironmentId(event.target.value)}
-              >
-                {environments.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              type="button"
-              className={running ? 'danger' : 'primary'}
-              disabled={
-                starting ||
-                (!running && (workflow === undefined || issues.length > 0))
-              }
-              onClick={() => void runOrCancel()}
-            >
-              {running ? 'Cancel' : 'Run'}
-            </button>
           </>
         )}
       </header>
 
-      {error === undefined ? null : (
-        <div className="banner error" role="alert">
-          {error}
-          <button type="button" onClick={() => setError(undefined)}>
-            Dismiss
-          </button>
-        </div>
-      )}
-      {editing &&
-      (conflict ||
-        (dirty &&
-          !saving &&
-          workflow !== undefined &&
-          workflow.revision !== editor.base.revision)) ? (
-        <div className="banner error" role="alert" data-testid="conflict">
-          This workflow was saved elsewhere since you started editing
-          {workflow === undefined ? '' : ' (now rev ' + workflow.revision + ')'}
-          . Saving would overwrite it, so it is blocked.
-          <button type="button" onClick={discard}>
-            Discard my changes and load it
-          </button>
-        </div>
-      ) : null}
-      {editing && workflow === undefined && !saving ? (
-        <div className="banner error" role="alert" data-testid="deleted">
-          This workflow was deleted elsewhere. Save to create it again with your
-          changes, or discard them.
-          <button type="button" onClick={discard}>
-            Discard my changes
-          </button>
-        </div>
-      ) : null}
-      {editing || issues.length === 0 ? null : (
-        <div className="banner warning" data-testid="issues">
-          <strong>This workflow can’t run yet:</strong>
-          <ul>
-            {issues.map((issue, index) => (
-              <li key={index}>
-                {issue.message} <code>{issue.path.join('.')}</code>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {editing ? (
-        <div className="banner editing" data-testid="edit-status">
-          {dirty ? 'Unsaved changes. ' : 'Editing. '}
-          {draftIssues.length === 0
-            ? 'Ready to run once saved.'
-            : draftIssues.length +
-              ' issue' +
-              (draftIssues.length === 1 ? '' : 's') +
-              ' to fix before it can run; affected steps are marked.'}
-        </div>
-      ) : null}
+      <RequestsView
+        hidden={screen !== 'requests'}
+        requests={requests}
+        workflows={workflows}
+        environments={environments}
+        environmentId={environmentId}
+        selectedId={requestId}
+        onSelect={setRequestId}
+        onCreated={(created) => setRequests((list) => [...list, created])}
+        onDirtyChange={setRequestsDirty}
+      />
+      <div className="view" hidden={screen !== 'workflows'}>
+        {error === undefined ? null : (
+          <div className="banner error" role="alert">
+            {error}
+            <button type="button" onClick={() => setError(undefined)}>
+              Dismiss
+            </button>
+          </div>
+        )}
+        {editing &&
+        (conflict ||
+          (dirty &&
+            !saving &&
+            workflow !== undefined &&
+            workflow.revision !== editor.base.revision)) ? (
+          <div className="banner error" role="alert" data-testid="conflict">
+            This workflow was saved elsewhere since you started editing
+            {workflow === undefined
+              ? ''
+              : ' (now rev ' + workflow.revision + ')'}
+            . Saving would overwrite it, so it is blocked.
+            <button type="button" onClick={discard}>
+              Discard my changes and load it
+            </button>
+          </div>
+        ) : null}
+        {editing && workflow === undefined && !saving ? (
+          <div className="banner error" role="alert" data-testid="deleted">
+            This workflow was deleted elsewhere. Save to create it again with
+            your changes, or discard them.
+            <button type="button" onClick={discard}>
+              Discard my changes
+            </button>
+          </div>
+        ) : null}
+        {editing || issues.length === 0 ? null : (
+          <div className="banner warning" data-testid="issues">
+            <strong>This workflow can’t run yet:</strong>
+            <ul>
+              {issues.map((issue, index) => (
+                <li key={index}>
+                  {issue.message} <code>{issue.path.join('.')}</code>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {editing ? (
+          <div className="banner editing" data-testid="edit-status">
+            {dirty ? 'Unsaved changes. ' : 'Editing. '}
+            {draftIssues.length === 0
+              ? 'Ready to run once saved.'
+              : draftIssues.length +
+                ' issue' +
+                (draftIssues.length === 1 ? '' : 's') +
+                ' to fix before it can run; affected steps are marked.'}
+          </div>
+        ) : null}
 
-      <main className="workspace">
-        <section className="board" aria-label="Workflow board">
-          {shown === undefined ? (
-            <p className="empty">No workflows yet. Create one with New.</p>
-          ) : (
-            <Board
-              workflow={shown}
-              requests={requests}
-              view={editing ? undefined : view}
+        <main className="workspace">
+          <section className="board" aria-label="Workflow board">
+            {shown === undefined ? (
+              <p className="empty">No workflows yet. Create one with New.</p>
+            ) : (
+              <Board
+                workflow={shown}
+                requests={requests}
+                view={editing ? undefined : view}
+                selectedNodeId={selectedNodeId}
+                onSelectNode={(id) => {
+                  selectNode(id);
+                  if (!editing && id !== undefined && record !== undefined)
+                    setTab('trace');
+                }}
+                editing={editing}
+                issues={grouped.byNode}
+                selectedEdgeId={selectedEdge?.id}
+                onSelectEdge={(edge) => {
+                  setSelectedEdge(edge);
+                  setSelectedNodeId(undefined);
+                }}
+                onConnect={(edge) =>
+                  draft === undefined
+                    ? undefined
+                    : apply(connect(draft, edge.from, edge.port, edge.to))
+                }
+              />
+            )}
+          </section>
+          {draft === undefined ? (
+            <Panel
+              tab={tab}
+              onTab={setTab}
+              view={view}
+              record={record}
+              runs={runs}
               selectedNodeId={selectedNodeId}
-              onSelectNode={(id) => {
-                selectNode(id);
-                if (!editing && id !== undefined && record !== undefined)
-                  setTab('trace');
+              onSelectRun={(runId) => {
+                showRun(runId).catch((failure: unknown) =>
+                  setError(message(failure)),
+                );
               }}
-              editing={editing}
+            />
+          ) : (
+            <Inspector
+              workflow={draft}
+              requests={requests}
+              selectedNodeId={selectedNodeId}
+              selectedEdge={selectedEdge}
               issues={grouped.byNode}
-              selectedEdgeId={selectedEdge?.id}
-              onSelectEdge={(edge) => {
-                setSelectedEdge(edge);
-                setSelectedNodeId(undefined);
+              generalIssues={grouped.general}
+              apply={apply}
+              onSelectNode={selectNode}
+              onClearEdge={() => setSelectedEdge(undefined)}
+              onDeleteWorkflow={() => setDialog('delete')}
+              onOpenRequest={{
+                // Switching requests would drop another request's draft.
+                blocked: (id) =>
+                  requestsDirty && id !== requestId
+                    ? 'Save or discard your request changes first.'
+                    : undefined,
+                open: (id) => {
+                  setRequestId(id);
+                  setScreen('requests');
+                },
               }}
-              onConnect={(edge) =>
-                draft === undefined
-                  ? undefined
-                  : apply(connect(draft, edge.from, edge.port, edge.to))
-              }
             />
           )}
-        </section>
-        {draft === undefined ? (
-          <Panel
-            tab={tab}
-            onTab={setTab}
-            view={view}
-            record={record}
-            runs={runs}
-            selectedNodeId={selectedNodeId}
-            onSelectRun={(runId) => {
-              showRun(runId).catch((failure: unknown) =>
-                setError(message(failure)),
-              );
-            }}
-          />
-        ) : (
-          <Inspector
-            workflow={draft}
-            requests={requests}
-            selectedNodeId={selectedNodeId}
-            selectedEdge={selectedEdge}
-            issues={grouped.byNode}
-            generalIssues={grouped.general}
-            apply={apply}
-            onSelectNode={selectNode}
-            onClearEdge={() => setSelectedEdge(undefined)}
-            onDeleteWorkflow={() => setDialog('delete')}
-          />
-        )}
-      </main>
+        </main>
+      </div>
 
       {dialog === 'new' ? (
         <NewWorkflowDialog

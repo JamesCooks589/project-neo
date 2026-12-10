@@ -55,6 +55,9 @@
 * {
   box-sizing: border-box;
 }
+[hidden] {
+  display: none !important;
+}
 html,
 body,
 #root {
@@ -96,8 +99,29 @@ pre {
 .brand {
   font-weight: 650;
   font-size: 15px;
-  margin-right: auto;
   align-self: center;
+}
+.spacer {
+  margin-right: auto;
+}
+.view-switch {
+  display: flex;
+  align-self: center;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.toolbar .view-switch button {
+  min-width: 0;
+  padding: 5px 12px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+.toolbar .view-switch button[aria-selected='true'] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
 }
 .toolbar label {
   display: grid;
@@ -673,4 +697,351 @@ button:disabled {
 }
 .dialog .actions {
   justify-content: flex-end;
+}
+
+/* Views */
+.view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Small buttons */
+button.link {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+button.link:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+button.icon {
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+button.icon:hover {
+  border-color: var(--border);
+  color: var(--failed);
+}
+.request-editor button,
+.request-list button,
+.send-panel button {
+  font-weight: 600;
+}
+.editor-head button,
+.list-head button,
+.send-head button {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  cursor: pointer;
+}
+button.danger-outline {
+  color: var(--failed);
+  background: none;
+}
+label.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Request library */
+.requests {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr) 420px;
+  min-height: 0;
+}
+.request-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+.list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.request-list ul {
+  flex: 1;
+  overflow: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.request-list li button {
+  display: grid;
+  grid-template-columns: 58px 1fr;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--surface-2);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.request-list li button:hover,
+.request-list li button.is-current {
+  background: var(--surface-2);
+}
+.request-list li button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.request-list .method {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  align-self: center;
+}
+.request-list .request-name,
+.request-list .request-path {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.request-list .request-path {
+  grid-column: 2;
+  font-size: 12px;
+  font-weight: 400;
+}
+.request-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+.editor-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.editor-head .group {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.used-by {
+  margin: 0;
+  padding: 10px 16px 0;
+  font-size: 12px;
+}
+.request-form {
+  display: grid;
+  gap: 14px;
+  padding: 12px 16px 24px;
+}
+.url-row {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+.table-field {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.table-field legend {
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.table-field p {
+  margin: 0;
+  font-size: 12px;
+}
+.param-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 0.8fr) minmax(0, 1.4fr) auto;
+  gap: 8px;
+  align-items: start;
+}
+.input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px auto auto;
+  gap: 8px;
+  align-items: center;
+}
+.value-row {
+  display: flex;
+  gap: 8px;
+  align-items: start;
+}
+
+.value-row > input,
+.value-row > .field {
+  flex: 1;
+  min-width: 0;
+}
+.table-field input:not([type='checkbox']),
+.table-field select,
+.url-row select,
+.value-row > input,
+.value-row > select {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: 13px;
+}
+.param-row input[type='checkbox'] {
+  margin-top: 9px;
+}
+.value-field.compact {
+  gap: 6px;
+}
+[aria-invalid='true'] {
+  border-color: var(--failed) !important;
+}
+
+/* Code editors */
+.code-editor {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.code-editor.is-invalid {
+  border-color: var(--failed);
+}
+.code-editor .cm-editor {
+  max-height: 320px;
+  font-size: 12px;
+}
+.code-editor .cm-editor.cm-focused {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.code-editor .cm-scroller {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  line-height: 1.5;
+}
+.code-editor .cm-content {
+  padding: 6px 0;
+  min-height: 3em;
+  caret-color: var(--text);
+}
+.code-editor .cm-line {
+  padding: 0 8px;
+}
+.code-editor .cm-placeholder {
+  color: var(--muted);
+}
+.code-editor .cm-selectionBackground,
+.code-editor .cm-focused .cm-selectionBackground {
+  background: var(--group-border) !important;
+}
+.code-editor .cm-matchingBracket {
+  background: var(--group);
+  outline: 1px solid var(--group-border);
+}
+.tok-propertyName {
+  color: var(--accent);
+}
+.tok-string {
+  color: var(--completed);
+}
+.tok-number,
+.tok-bool,
+.tok-null,
+.tok-keyword {
+  color: var(--errored);
+}
+.tok-punctuation,
+.tok-brace,
+.tok-squareBracket {
+  color: var(--muted);
+}
+
+/* Trying a request */
+.send-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.send-head p {
+  margin: 2px 0 0;
+  font-size: 12px;
+}
+.send-head button.primary {
+  min-width: 84px;
+}
+.send-inputs {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.send-section {
+  padding: 10px 16px;
+}
+.send-section summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+}
+.sent-url {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.headers {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.send-section .code-editor .cm-editor {
+  max-height: none;
+}
+
+/* The source picker keeps a fixed width beside its value. */
+.request-form .value-row > select {
+  flex: 0 0 118px;
+  width: 118px;
+}
+
+.editor-head button.primary,
+.send-head button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.editor-head button.danger-outline {
+  background: none;
+  color: var(--failed);
 }
