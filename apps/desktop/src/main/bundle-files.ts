@@ -1,4 +1,5 @@
-import { readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import type { WorkflowBundle } from '@project-neo/workflow-core';
 
 /** A failure in the desktop app itself, with a code the page can show. */
@@ -41,9 +42,21 @@ export async function readBundleFile(path: string): Promise<unknown> {
   return parseBundleText(await readFile(path, 'utf8'));
 }
 
-/** Writes an exported bundle, replacing any file there only once complete. */
+/**
+ * Writes an exported bundle, replacing any file there only once complete.
+ * The temporary file has a new name and is created exclusively, so no other
+ * file beside the destination is ever touched.
+ */
 export async function writeBundleFile(path: string, bundle: WorkflowBundle) {
-  const temporary = path + '.tmp';
-  await writeFile(temporary, JSON.stringify(bundle, null, 2) + '\n', 'utf8');
-  await rename(temporary, path);
+  const temporary = path + '.' + randomUUID() + '.tmp';
+  try {
+    await writeFile(temporary, JSON.stringify(bundle, null, 2) + '\n', {
+      encoding: 'utf8',
+      flag: 'wx',
+    });
+    await rename(temporary, path);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
 }

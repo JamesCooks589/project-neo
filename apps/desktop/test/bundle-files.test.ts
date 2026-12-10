@@ -1,4 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from '@jest/globals';
@@ -28,6 +35,24 @@ describe('bundle files', () => {
     await writeBundleFile(path, bundle);
     expect(readFileSync(path, 'utf8').endsWith('}\n')).toBe(true);
     expect(await readBundleFile(path)).toEqual(bundle);
+  });
+
+  test('leaves files beside the destination alone', async () => {
+    const directory = folder();
+    const path = join(directory, 'flow.neo.json');
+    writeFileSync(path + '.tmp', 'someone else’s file');
+    await writeBundleFile(path, example());
+    expect(readFileSync(path + '.tmp', 'utf8')).toBe('someone else’s file');
+    expect(readdirSync(directory).sort()).toEqual([
+      'flow.neo.json',
+      'flow.neo.json.tmp',
+    ]);
+    // A failed write leaves no temporary file behind.
+    mkdirSync(join(directory, 'taken.neo.json'));
+    await expect(
+      writeBundleFile(join(directory, 'taken.neo.json'), example()),
+    ).rejects.toThrow();
+    expect(readdirSync(directory)).toHaveLength(3);
   });
 
   test('accepts a byte order mark and refuses text that is not JSON', () => {

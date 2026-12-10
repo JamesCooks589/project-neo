@@ -254,4 +254,6 @@ installers and MCP integration are not implemented yet.
   in the main process. The checked bundle is kept there under a token, and
   confirming imports exactly that bundle. Files over 10 MB are refused, a
   UTF-8 byte order mark is accepted, and exports are written to a temporary
-  file and renamed.
+  file and renamed. Temporary files, for exports and the secrets file, get a
+  new random name and are created exclusively, so a file that happens to sit
+  beside the destination is never overwritten, and are removed on failure.
