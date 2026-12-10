@@ -74,6 +74,35 @@ describe('saved definitions', () => {
     ).toBe('INVALID_DEFINITION');
   });
 
+  test('checks an unsaved environment without storing it', async () => {
+    const { service, events } = await open();
+    expect(
+      await service.environments.check({
+        id: 'staging',
+        name: 'Staging',
+        values: { baseUrl: 'https://staging.test', retries: 3 },
+      }),
+    ).toEqual([]);
+    expect(
+      await service.environments.check({
+        id: 'staging',
+        name: '',
+        values: { 'not valid': 1 },
+      }),
+    ).toEqual([
+      expect.objectContaining({ code: 'SCHEMA_ERROR', path: ['name'] }),
+      expect.objectContaining({
+        code: 'SCHEMA_ERROR',
+        path: ['values', 'not valid'],
+      }),
+    ]);
+    expect(await service.environments.check(null)).toEqual([
+      expect.objectContaining({ code: 'SCHEMA_ERROR', path: [] }),
+    ]);
+    expect(await service.environments.list()).toEqual([]);
+    expect(events).toEqual([]);
+  });
+
   test('updates only from the current revision', async () => {
     const { service } = await open();
     await service.requests.create(request);

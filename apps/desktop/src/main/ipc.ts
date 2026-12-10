@@ -1,5 +1,6 @@
 import { type IpcMainInvokeEvent, ipcMain, type WebContents } from 'electron';
 import { type AppService, ServiceError } from '@project-neo/app-service';
+import { type SecretStore, SecretStoreError } from './secrets';
 import {
   type ApiMethod,
   apiMethods,
@@ -14,7 +15,7 @@ type Handlers = {
   ) => ReturnType<DesktopApi[K]>;
 };
 
-function handlers(service: AppService): Handlers {
+function handlers(service: AppService, secrets: SecretStore): Handlers {
   return {
     listWorkflows: () => service.workflows.list(),
     listRequests: () => service.requests.list(),
@@ -33,6 +34,28 @@ function handlers(service: AppService): Handlers {
     deleteWorkflow: (workflowId, expectedRevision) =>
       service.workflows.delete(workflowId, expectedRevision),
     listEnvironments: () => service.environments.list(),
+    checkEnvironment: (environment) => service.environments.check(environment),
+    createEnvironment: (environment) =>
+      service.environments.create(environment),
+    saveEnvironment: (environment, expectedRevision) =>
+      service.environments.update(environment, expectedRevision),
+    deleteEnvironment: (environmentId, expectedRevision) =>
+      service.environments.delete(environmentId, expectedRevision),
+    secretProtection: async () => secrets.protection,
+    listSecrets: async (environmentId) => {
+      await service.environments.get(environmentId);
+      return secrets.names(environmentId);
+    },
+    setSecret: async (environmentId, name, value) => {
+      // Arguments come from the page; check them before storing anything.
+      if (typeof name !== 'string' || typeof value !== 'string')
+        throw new SecretStoreError('INVALID_SECRET', 'Expected text.');
+      await service.environments.get(environmentId);
+      secrets.set(environmentId, name, value);
+    },
+    deleteSecret: async (environmentId, name) => {
+      secrets.remove(environmentId, name);
+    },
     startRun: async (options) => {
       const { runId } = await service.runs.start(options);
       return { runId };
@@ -44,6 +67,11 @@ function handlers(service: AppService): Handlers {
 }
 
 function failure(error: unknown): InvokeResult {
+  if (error instanceof SecretStoreError)
+    return {
+      ok: false,
+      error: { code: error.code, message: error.message, issues: [] },
+    };
   if (error instanceof ServiceError)
     return {
       ok: false,
@@ -69,10 +97,11 @@ function failure(error: unknown): InvokeResult {
  */
 export function registerIpc(
   service: AppService,
+  secrets: SecretStore,
   isTrustedSender: (event: IpcMainInvokeEvent) => boolean,
   target: () => WebContents | undefined,
 ): () => void {
-  const table = handlers(service) as Record<
+  const table = handlers(service, secrets) as Record<
     string,
     (...args: unknown[]) => Promise<unknown>
   >;

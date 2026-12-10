@@ -81,10 +81,12 @@ Working now:
 - A saved request library in the app: edit method, URL, inputs, query,
   headers, body and authentication (with CodeMirror for JSON), check each
   change live and send a draft to see the real response before saving.
+- Environments in the app: edit their values, see which requests use them,
+  and store secrets encrypted with the OS keychain, outside the workspace.
 - Jest unit and real HTTP integration tests, and Playwright tests of the
   desktop app.
 
-Managing environments and secrets in the app, packaged installers and the MCP
+Workflow import and export in the app, packaged installers and the MCP
 adapter are not implemented yet.
 
 ## Try it

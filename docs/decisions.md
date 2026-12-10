@@ -201,3 +201,35 @@ installers and MCP integration are not implemented yet.
 - **Audit:** A new critical advisory for cross-spawn below 7.1 (Windows
   command injection) reached Jest's execa dependency; npm audit fix moved the
   lockfile to cross-spawn 7.1.2 within the existing range, with no override.
+
+## 2026-12-07: environments and secrets
+
+- **Secret storage:** Secret values are encrypted with Electron's safeStorage,
+  which uses the OS keychain, and kept in secrets.json beside the workspace
+  database. They are never stored in the database, so exported bundles,
+  backups of workspace.db and run history cannot contain them. The store
+  lives in the main process; the page can set, replace and remove secrets
+  and list their names, but never read a value back.
+- **Scope:** Secrets belong to one environment, so staging and production
+  tokens cannot be mixed up. The service already passed the environment ID
+  to resolveSecret; the desktop app looks the name up in that environment
+  only. Deleting an environment deletes its secrets.
+- **Weak protection:** On Linux without a secret service, safeStorage falls
+  back to a fixed key. Secrets are still allowed, since the app is local,
+  but the Secrets panel warns that they are only obscured. Where no
+  encryption exists at all, secrets cannot be stored.
+- **Robustness:** The secrets file is written to a temporary file and
+  renamed, so a crash cannot leave half a file. An unreadable file is moved
+  aside and reported instead of stopping the app, and a value that cannot be
+  decrypted, for example after copying a profile to another machine, counts
+  as missing.
+- **Applying at once:** Secrets are not part of the environment draft and
+  have no undo, because they are not stored with the definition and the
+  page never holds their values after sending them.
+- **References:** The editor lists which requests and workflows use each
+  value and secret, from value specs outside literals and from workflows'
+  environmentRequirements, and offers names that are used but not set.- **Board handles:** Edit mode resizes and moves handles with CSS while
+  steps keep their size, and React Flow measures handles only on resize. On
+  slow machines a new connection could be left unmeasured and not drawn, so
+  steps now ask React Flow to measure again when editing, direction or ports
+  change. React Flow's warnings, which production builds drop, are logged.

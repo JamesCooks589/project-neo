@@ -36,7 +36,7 @@ const record = await run.done;
 | ------------ | -------------------------------------------------------------------------- |
 | requests     | list, get, create, update, delete, plus check and send                     |
 | workflows    | the same, plus validate and check                                          |
-| environments | the same; named sets of non-secret values                                  |
+| environments | the same, plus check; named sets of non-secret values                      |
 | runs         | start, cancel, active, list (newest first), get                            |
 | bundles      | importBundle, exportBundle                                                 |
 | events       | subscribe to definition changes, run start, live run events and run finish |
@@ -53,7 +53,7 @@ const record = await run.done;
   such as an editor's draft, without storing it. Starting or exporting a
   workflow requires it to be valid (NOT_RUNNABLE otherwise, with the issues
   attached). requests.check applies the bundle's request rules to one
-  request on its own.
+  request on its own, and environments.check the environment schema.
 - **Trying a request:** requests.send sends a saved request, or an unsaved
   definition, once against an environment, with optional input values. It
   uses the same preparation, timeout and redaction as a workflow step, but

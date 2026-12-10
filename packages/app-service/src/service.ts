@@ -142,7 +142,10 @@ export interface AppService {
      */
     check(input: unknown): Promise<ValidationIssue[]>;
   };
-  environments: DefinitionApi<Environment>;
+  environments: DefinitionApi<Environment> & {
+    /** Checks an unsaved environment, such as an editor's draft. */
+    check(input: unknown): Promise<ValidationIssue[]>;
+  };
   runs: {
     /** Validates and starts a run. Throws NOT_FOUND or NOT_RUNNABLE. */
     start(options: StartRunOptions): Promise<RunHandle>;
@@ -472,7 +475,20 @@ export async function openAppService(
         return validation.ok ? [] : validation.errors;
       },
     },
-    environments: definitions('environment', store.environments),
+    environments: {
+      ...definitions('environment', store.environments),
+      async check(input) {
+        try {
+          parseDefinition('environment', input, 1);
+          return [];
+        } catch (error) {
+          if (!(error instanceof ServiceError)) throw error;
+          return error.issues.length > 0
+            ? error.issues
+            : [{ code: 'SCHEMA_ERROR', message: error.message, path: [] }];
+        }
+      },
+    },
 
     runs: {
       start(request) {

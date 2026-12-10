@@ -7,3 +7,5 @@ package-lock.json
 LICENSE
 schemas/workflow-bundle.schema.json
 packages/sqlite-store/drizzle/
+# Created by editor extensions (GitHub Copilot app modernization), not the project.
+.github/modernize/

@@ -45,6 +45,7 @@ import { Board, type EdgeRef } from './Board';
 import { DeleteWorkflowDialog, NewWorkflowDialog } from './Dialogs';
 import { Inspector } from './Inspector';
 import { Panel, type PanelTab } from './Panel';
+import { EnvironmentsView } from './EnvironmentsView';
 import { RequestsView } from './RequestsView';
 
 function message(error: unknown) {
@@ -58,6 +59,13 @@ function isTyping(target: EventTarget | null) {
       ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
   );
 }
+
+type Screen = 'workflows' | 'requests' | 'environments';
+const screens: { name: Screen; label: string }[] = [
+  { name: 'workflows', label: 'Workflows' },
+  { name: 'requests', label: 'Requests' },
+  { name: 'environments', label: 'Environments' },
+];
 
 export function App() {
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
@@ -81,9 +89,12 @@ export function App() {
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
   // The request library view and whether it has unsaved edits.
-  const [screen, setScreen] = useState<'workflows' | 'requests'>('workflows');
+  const [screen, setScreen] = useState<Screen>('workflows');
   const [requestId, setRequestId] = useState<string>();
   const [requestsDirty, setRequestsDirty] = useState(false);
+  // The environment being edited, separate from the one runs use.
+  const [editedEnvironmentId, setEditedEnvironmentId] = useState<string>();
+  const [environmentsDirty, setEnvironmentsDirty] = useState(false);
   // Library reloads read the editor without being recreated.
   const editorRef = useRef(editor);
   editorRef.current = editor;
@@ -373,7 +384,7 @@ export function App() {
   }
 
   // Closing the window with unsaved edits asks first (see main.ts).
-  const unsaved = dirty || requestsDirty;
+  const unsaved = dirty || requestsDirty || environmentsDirty;
   useEffect(() => {
     if (!unsaved) return;
     const guard = (event: BeforeUnloadEvent) => {
@@ -443,7 +454,7 @@ export function App() {
       <header className="toolbar">
         <div className="brand">Project Neo</div>
         <div className="view-switch" role="tablist" aria-label="View">
-          {(['workflows', 'requests'] as const).map((name) => (
+          {screens.map(({ name, label }) => (
             <button
               key={name}
               type="button"
@@ -451,13 +462,21 @@ export function App() {
               aria-selected={screen === name}
               onClick={() => setScreen(name)}
             >
-              {name === 'workflows' ? 'Workflows' : 'Requests'}
-              {(name === 'workflows' ? dirty : requestsDirty) ? ' •' : ''}
+              {label}
+              {(
+                name === 'workflows'
+                  ? dirty
+                  : name === 'requests'
+                    ? requestsDirty
+                    : environmentsDirty
+              )
+                ? ' •'
+                : ''}
             </button>
           ))}
         </div>
         <div className="spacer" />
-        {screen === 'requests' ? (
+        {screen === 'environments' ? null : screen === 'requests' ? (
           environmentSelect
         ) : (
           <>
@@ -589,6 +608,16 @@ export function App() {
         onSelect={setRequestId}
         onCreated={(created) => setRequests((list) => [...list, created])}
         onDirtyChange={setRequestsDirty}
+      />
+      <EnvironmentsView
+        hidden={screen !== 'environments'}
+        environments={environments}
+        requests={requests}
+        workflows={workflows}
+        selectedId={editedEnvironmentId}
+        onSelect={setEditedEnvironmentId}
+        onCreated={(created) => setEnvironments((list) => [...list, created])}
+        onDirtyChange={setEnvironmentsDirty}
       />
       <div className="view" hidden={screen !== 'workflows'}>
         {error === undefined ? null : (
