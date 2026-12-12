@@ -124,6 +124,41 @@ test('runs the example workflow from the board and keeps its history', async () 
   await closeApp(app);
 });
 
+test('keeps every connection drawn while a run updates the board', async () => {
+  const app = await launch();
+  const page = await app.firstWindow();
+  const connections = page.locator('.react-flow__edge');
+  await expect(connections).toHaveCount(9);
+
+  // Count on every frame: a run redraws the board many times, and connections
+  // that vanish and come back are as wrong as ones that stay away.
+  await page.evaluate(() => {
+    const seen = { fewest: Infinity };
+    Object.assign(window, { seen });
+    const count = () => {
+      const drawn = document.querySelectorAll('.react-flow__edge').length;
+      seen.fewest = Math.min(seen.fewest, drawn);
+      requestAnimationFrame(count);
+    };
+    count();
+  });
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('run-status')).toHaveText('passed');
+  // Selecting a step redraws the board too.
+  await page.getByTestId('node-poll_request').click();
+  await expect(page.getByTestId('node-poll_request')).toHaveClass(
+    /is-selected/,
+  );
+
+  await expect(connections).toHaveCount(9);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { seen: { fewest: number } }).seen.fewest,
+    ),
+  ).toBe(9);
+  await closeApp(app);
+});
+
 /** Writes a workflow into the profile's database before the app starts. */
 async function seedWorkflow(bundle: unknown) {
   const store = await openSqliteStore(join(userData, 'workspace.db'));
