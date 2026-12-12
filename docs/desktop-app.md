@@ -86,6 +86,25 @@ request to edit it, or press **New**. A request step's inspector also has
   workflows use the request; saved changes apply to their next runs. A
   request used by a workflow can't be deleted.
 
+## Import and export
+
+- **Export…** saves the shown workflow and the saved requests it uses as a
+  .neo.json bundle. It needs a workflow without issues. Before choosing
+  where to save, the dialog lists the secrets the workflow uses, whose
+  values are never exported, and warns about credentials typed in as text,
+  such as a literal bearer token or Authorization header, since those would
+  be written into the file.
+- **Import…** checks a file before anything is written. It shows each
+  request and the workflow as new, already here or overwriting yours, and
+  which other workflows an overwritten request also changes. Overwriting
+  needs ticking a box. It also lists every secret the file uses, where it is
+  used (for example request "Create job" → bearer token) and which
+  environments already have it, and asks you to get the values from
+  whoever sent the file. Environment values it uses are listed the same way.
+- Imports are all-or-nothing. Files that are not JSON, larger than 10 MB or
+  not a valid workflow are refused with the reason. The main process imports
+  the file it checked, so the page never supplies a bundle of its own.
+
 ## Environments
 
 Switch to **Environments** for the values requests read when they run, such
@@ -138,6 +157,9 @@ demo API's echo endpoint to check what was sent, saves it, opens a request
 from the board and checks that requests in use can't be deleted. The last
 creates an environment and a secret, sends a request that uses them and
 checks that the secret never reaches the page and goes with its environment.
+Another exports the example, changes the file and imports it, checking the
+preview, the secret warning and the overwrite confirmation, and that a file
+that isn't JSON is refused.
 Screenshots are written to test-results/desktop-e2e.
 
 ```sh

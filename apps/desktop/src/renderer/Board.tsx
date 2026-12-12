@@ -272,6 +272,9 @@ export function Board({
     position: { x: item.x, y: item.y },
     width: item.width,
     height: item.height,
+    // React Flow forgets where a step's handles are, and stops drawing its
+    // connections, whenever it is given the step without a measured size.
+    measured: { width: item.width, height: item.height },
     ...(item.parentId === undefined
       ? {}
       : { parentId: item.parentId, extent: 'parent' as const }),

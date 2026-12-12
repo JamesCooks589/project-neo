@@ -1162,3 +1162,85 @@ button.chip {
 .secret-form button.primary {
   justify-self: start;
 }
+
+/* Import and export */
+.dialog.wide {
+  width: min(640px, 92vw);
+  max-height: 86vh;
+  overflow: auto;
+}
+.notice {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 13px;
+}
+.notice.warning {
+  border-color: var(--errored);
+}
+.notice.error {
+  border-color: var(--failed);
+}
+.notice.warning > strong {
+  color: var(--errored);
+}
+.notice.error > strong {
+  color: var(--failed);
+}
+.changes,
+.needed {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.changes li,
+.needed > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.uses {
+  width: 100%;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.tag {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.tag.missing-tag,
+.tag.change-updated {
+  border-color: var(--errored);
+  color: var(--errored);
+}
+.tag.change-created {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.changes .also {
+  font-size: 12px;
+}
+label.check.replace {
+  font-size: 13px;
+  color: var(--text);
+}
+.banner.info {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 13px;
+}

@@ -83,11 +83,13 @@ Working now:
   change live and send a draft to see the real response before saving.
 - Environments in the app: edit their values, see which requests use them,
   and store secrets encrypted with the OS keychain, outside the workspace.
+- Import and export of workflows as files, with a preview of what an import
+  changes and a list of the secrets it needs and where they are used, since
+  files never contain secret values.
 - Jest unit and real HTTP integration tests, and Playwright tests of the
   desktop app.
 
-Workflow import and export in the app, packaged installers and the MCP
-adapter are not implemented yet.
+Packaged installers and the MCP adapter are not implemented yet.
 
 ## Try it
 

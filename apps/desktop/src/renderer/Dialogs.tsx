@@ -5,6 +5,7 @@ export function Dialog({
   children,
   submitLabel,
   danger = false,
+  wide = false,
   canSubmit = true,
   onSubmit,
   onCancel,
@@ -13,6 +14,8 @@ export function Dialog({
   children: ReactNode;
   submitLabel: string;
   danger?: boolean;
+  /** For dialogs with lists, such as an import preview. */
+  wide?: boolean;
   canSubmit?: boolean;
   onSubmit(): Promise<void>;
   onCancel(): void;
@@ -27,7 +30,7 @@ export function Dialog({
       }}
     >
       <form
-        className="dialog"
+        className={wide ? 'dialog wide' : 'dialog'}
         role="dialog"
         aria-modal="true"
         aria-label={title}
