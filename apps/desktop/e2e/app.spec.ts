@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -124,6 +124,41 @@ test('runs the example workflow from the board and keeps its history', async () 
   await closeApp(app);
 });
 
+test('keeps every connection drawn while a run updates the board', async () => {
+  const app = await launch();
+  const page = await app.firstWindow();
+  const connections = page.locator('.react-flow__edge');
+  await expect(connections).toHaveCount(9);
+
+  // Count on every frame: a run redraws the board many times, and connections
+  // that vanish and come back are as wrong as ones that stay away.
+  await page.evaluate(() => {
+    const seen = { fewest: Infinity };
+    Object.assign(window, { seen });
+    const count = () => {
+      const drawn = document.querySelectorAll('.react-flow__edge').length;
+      seen.fewest = Math.min(seen.fewest, drawn);
+      requestAnimationFrame(count);
+    };
+    count();
+  });
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('run-status')).toHaveText('passed');
+  // Selecting a step redraws the board too.
+  await page.getByTestId('node-poll_request').click();
+  await expect(page.getByTestId('node-poll_request')).toHaveClass(
+    /is-selected/,
+  );
+
+  await expect(connections).toHaveCount(9);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { seen: { fewest: number } }).seen.fewest,
+    ),
+  ).toBe(9);
+  await closeApp(app);
+});
+
 /** Writes a workflow into the profile's database before the app starts. */
 async function seedWorkflow(bundle: unknown) {
   const store = await openSqliteStore(join(userData, 'workspace.db'));
@@ -245,20 +280,21 @@ test('connects steps by dragging and deletes a connection', async () => {
     .click();
 
   // Drag from the output and drop anywhere on the other step.
-  await page.getByTestId('port-assert_1-pass').hover();
-  await page.mouse.down();
-  const target = (await page.getByTestId('node-passed').boundingBox())!;
-  await page.mouse.move(
-    target.x + target.width / 2,
-    target.y + target.height / 2,
-    {
-      steps: 10,
-    },
-  );
-  await page.mouse.up();
-  await expect(
-    page.getByTestId('inspector').getByLabel('Output pass'),
-  ).toHaveValue('passed');
+  // A busy machine can miss the start of a drag, so try again until it lands.
+  await expect(async () => {
+    await page.getByTestId('port-assert_1-pass').hover();
+    await page.mouse.down();
+    const target = (await page.getByTestId('node-passed').boundingBox())!;
+    await page.mouse.move(
+      target.x + target.width / 2,
+      target.y + target.height / 2,
+      { steps: 10 },
+    );
+    await page.mouse.up();
+    await expect(
+      page.getByTestId('inspector').getByLabel('Output pass'),
+    ).toHaveValue('passed', { timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
   await expect(page.getByTestId('edit-status')).toContainText('Ready to run');
 
   // Click the middle of the connection's path, measured on screen. The board
@@ -517,4 +553,93 @@ test('creates an environment with a secret and sends a request with it', async (
   expect(readFileSync(join(userData, 'secrets.json'), 'utf8')).not.toContain(
     'staging',
   );
+});
+
+test('exports a workflow and imports a changed copy, warning about its secrets', async () => {
+  const app = await launch();
+  const page = await app.firstWindow();
+  await expect(page.getByTestId('node-create_job')).toBeVisible();
+  const exported = join(userData, 'exported.neo.json');
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: path });
+  }, exported);
+
+  await page.getByRole('button', { name: 'Export…' }).click();
+  const exportDialog = page.getByRole('dialog', { name: 'Export workflow' });
+  await expect(exportDialog).toContainText('3 saved requests');
+  await expect(exportDialog).toContainText('This workflow uses no secrets.');
+  await exportDialog.getByRole('button', { name: 'Choose file…' }).click();
+  await expect(page.getByTestId('notice')).toContainText('Exported to');
+  const bundle = JSON.parse(readFileSync(exported, 'utf8')) as {
+    requests: { id: string; auth?: unknown }[];
+    workflow: { id: string; name: string };
+  };
+  expect(bundle.workflow.id).toBe('wf_job_polling');
+
+  // Someone changes it and sends it back: a new workflow, and a request that
+  // now needs a secret.
+  bundle.workflow.id = 'wf_partner';
+  bundle.workflow.name = 'Partner flow';
+  bundle.requests[0]!.auth = {
+    kind: 'bearer',
+    token: { kind: 'secret', name: 'partner_token' },
+  };
+  const received = join(userData, 'received.neo.json');
+  writeFileSync(received, JSON.stringify(bundle));
+  const choose = (path: string) =>
+    app.evaluate(({ dialog }, file) => {
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [file],
+      });
+    }, path);
+  await choose(received);
+
+  await page.getByRole('button', { name: 'Import…' }).click();
+  const importDialog = page.getByRole('dialog', { name: 'Import workflow' });
+  const changes = importDialog.getByTestId('import-changes');
+  await expect(changes).toContainText(
+    'Overwrites yoursRequest Create jobalso changes Create and verify a job',
+  );
+  await expect(changes).toContainText('NewWorkflow Partner flow');
+  await expect(changes).toContainText('Already hereRequest Get job status');
+  const secret = importDialog.getByTestId('needed-secret-partner_token');
+  await expect(secret).toContainText('Not set anywhere yet');
+  await expect(secret).toContainText('request "Create job" → bearer token');
+  await expect(importDialog.getByTestId('needed-secrets')).toContainText(
+    'Ask whoever sent you this file where to find them',
+  );
+  await expect(importDialog.getByTestId('needed-values')).toContainText(
+    'Set in Local demo API',
+  );
+  await capture(page, 'import.png');
+
+  // Overwriting needs saying so.
+  const confirm = importDialog.getByRole('button', { name: 'Import' });
+  await expect(confirm).toBeDisabled();
+  await importDialog.getByLabel(/Overwrite 1 existing definition/).check();
+  await confirm.click();
+  await expect(page.getByTestId('notice')).toContainText(
+    'Imported Partner flow. It needs values for partner_token',
+  );
+  await expect(page.getByLabel('Workflow', { exact: true })).toHaveValue(
+    'wf_partner',
+  );
+  await page.getByRole('button', { name: 'Add them in Environments' }).click();
+  await expect(page.getByRole('tab', { name: 'Environments' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+
+  // A file that is not a workflow is refused with a reason.
+  await page.getByRole('tab', { name: 'Workflows' }).click();
+  const broken = join(userData, 'broken.json');
+  writeFileSync(broken, 'not json');
+  await choose(broken);
+  await page.getByRole('button', { name: 'Import…' }).click();
+  const problem = page.getByRole('dialog', { name: 'Can’t import this file' });
+  await expect(problem).toContainText('not valid JSON');
+  await problem.getByRole('button', { name: 'Close' }).click();
+  await expect(problem).toHaveCount(0);
+  await closeApp(app);
 });

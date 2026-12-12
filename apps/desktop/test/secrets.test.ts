@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, test } from '@jest/globals';
 import type { RequestDefinition } from '@project-neo/workflow-core';
 import { type Cipher, openSecretStore } from '../src/main/secrets';
@@ -89,16 +89,20 @@ describe('secret store', () => {
     const path = join(folder(), 'secrets.json');
     const store = openSecretStore(path, cipher);
     store.set('env', 'token', 'old');
-    // A directory where the temporary file goes makes every write fail.
-    mkdirSync(path + '.tmp');
+    // A directory where the file goes makes every write fail.
+    rmSync(path);
+    mkdirSync(path);
     expect(() => store.remove('env', 'token')).toThrow();
     expect(() => store.set('env', 'token', 'new')).toThrow();
     expect(() => store.removeEnvironment('env')).toThrow();
     expect(store.names('env')).toEqual(['token']);
     expect(store.get('env', 'token')).toBe('old');
 
+    // No temporary files are left behind.
+    expect(readdirSync(dirname(path))).toEqual(['secrets.json']);
+
     // Once writes work again, a retried removal really removes it.
-    rmSync(path + '.tmp', { recursive: true });
+    rmSync(path, { recursive: true });
     store.remove('env', 'token');
     expect(openSecretStore(path, cipher).names('env')).toEqual([]);
   });

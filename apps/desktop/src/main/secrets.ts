@@ -1,4 +1,11 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import {
+  existsSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import type { SecretProtection } from '../shared/api';
 
 /** Encrypts secret values; on the desktop, Electron's safeStorage. */
@@ -113,14 +120,20 @@ export function openSecretStore(
         entries,
       );
     change(next);
-    // Write a copy and swap it in, so a crash never leaves half a file.
-    const temporary = path + '.tmp';
-    writeFileSync(
-      temporary,
-      JSON.stringify({ version: 1, environments: next }, null, 2),
-      { mode: 0o600 },
-    );
-    renameSync(temporary, path);
+    // Write a copy and swap it in, so a crash never leaves half a file. The
+    // copy's name is new and created exclusively, so nothing else is touched.
+    const temporary = path + '.' + randomUUID() + '.tmp';
+    try {
+      writeFileSync(
+        temporary,
+        JSON.stringify({ version: 1, environments: next }, null, 2),
+        { mode: 0o600, flag: 'wx' },
+      );
+      renameSync(temporary, path);
+    } catch (error) {
+      rmSync(temporary, { force: true });
+      throw error;
+    }
     contents = next;
   }
 

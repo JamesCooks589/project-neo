@@ -13,6 +13,8 @@ import {
   type ValidationIssue,
   validateRequestDefinition,
   validateWorkflowBundle,
+  bundleReferences,
+  type BundleReference,
   type Workflow,
   type WorkflowBundle,
 } from '@project-neo/workflow-core';
@@ -113,6 +115,15 @@ export interface ImportOptions {
   replace?: boolean;
 }
 
+/** What importing a bundle would do, worked out without writing anything. */
+export interface ImportPreview {
+  bundle: WorkflowBundle;
+  /** One entry per request and the workflow, as importBundle would report. */
+  changes: (ImportResult['changes'][number] & { name: string })[];
+  /** Secrets and environment values the bundle needs; never their values. */
+  references: BundleReference[];
+}
+
 export interface ImportResult {
   workflow: Workflow;
   changes: {
@@ -158,6 +169,11 @@ export interface AppService {
   };
   /** Adds a complete, valid bundle's saved requests and workflow. */
   importBundle(input: unknown, options?: ImportOptions): Promise<ImportResult>;
+  /**
+   * Validates a bundle and reports what importing it would change and which
+   * secrets and environment values it needs. Throws INVALID_DEFINITION.
+   */
+  previewImport(input: unknown): Promise<ImportPreview>;
   /** Builds a portable, valid bundle. Throws NOT_FOUND or NOT_RUNNABLE. */
   exportBundle(workflowId: string): Promise<WorkflowBundle>;
   subscribe(listener: (event: ServiceEvent) => void): () => void;
@@ -331,6 +347,40 @@ export async function openAppService(
     return withRequests(
       await required(store.workflows.get(workflowId), 'workflow', workflowId),
     );
+  }
+
+  function validBundle(input: unknown): WorkflowBundle {
+    const validation = validateWorkflowBundle(input);
+    if (!validation.ok)
+      throw new ServiceError(
+        'INVALID_DEFINITION',
+        'The bundle has validation issues.',
+        validation.errors,
+      );
+    return validation.value;
+  }
+
+  type ImportPlan = {
+    kind: 'request' | 'workflow';
+    value: RequestDefinition | Workflow;
+    current: { revision: number } | undefined;
+  };
+
+  /** Pairs each definition in a bundle with the stored one it would replace. */
+  async function planImport(bundle: WorkflowBundle): Promise<ImportPlan[]> {
+    const plans: ImportPlan[] = [];
+    for (const value of bundle.requests)
+      plans.push({
+        kind: 'request',
+        value,
+        current: await store.requests.get(value.id),
+      });
+    plans.push({
+      kind: 'workflow',
+      value: bundle.workflow,
+      current: await store.workflows.get(bundle.workflow.id),
+    });
+    return plans;
   }
 
   async function withRequests(workflow: Workflow): Promise<WorkflowBundle> {
@@ -596,36 +646,35 @@ export async function openAppService(
       get: (runId) => required(store.runs.get(runId), 'run', runId),
     },
 
-    importBundle(input, importOptions = {}) {
-      const validation = validateWorkflowBundle(input);
-      if (!validation.ok)
-        return Promise.reject(
-          new ServiceError(
-            'INVALID_DEFINITION',
-            'The bundle has validation issues.',
-            validation.errors,
-          ),
-        );
-      const bundle = validation.value;
-      return exclusive(async () => {
-        type Plan = {
-          kind: 'request' | 'workflow';
-          value: RequestDefinition | Workflow;
-          current: { revision: number } | undefined;
-        };
-        const plans: Plan[] = [];
-        for (const value of bundle.requests)
-          plans.push({
-            kind: 'request',
-            value,
-            current: await store.requests.get(value.id),
-          });
-        plans.push({
-          kind: 'workflow',
-          value: bundle.workflow,
-          current: await store.workflows.get(bundle.workflow.id),
-        });
+    async previewImport(input) {
+      const bundle = validBundle(input);
+      const plans = await planImport(bundle);
+      return {
+        bundle: structuredClone(bundle),
+        changes: plans.map((plan) => ({
+          kind: plan.kind,
+          id: plan.value.id,
+          name: plan.value.name,
+          change:
+            plan.current === undefined
+              ? 'created'
+              : sameContent(plan.current, plan.value)
+                ? 'unchanged'
+                : 'updated',
+        })),
+        references: bundleReferences(bundle),
+      };
+    },
 
+    importBundle(input, importOptions = {}) {
+      let bundle: WorkflowBundle;
+      try {
+        bundle = validBundle(input);
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      return exclusive(async () => {
+        const plans = await planImport(bundle);
         const conflicts = plans.filter(
           (plan) =>
             plan.current !== undefined &&
