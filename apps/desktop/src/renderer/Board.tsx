@@ -15,7 +15,6 @@ import {
   EdgeLabelRenderer,
   type EdgeProps,
   getBezierPath,
-  getViewportForBounds,
   Handle,
   MarkerType,
   type Node,
@@ -55,15 +54,19 @@ import {
 } from '../shared/edit';
 import {
   arrangementOf,
+  type BoardLayout,
+  boxOf,
   detours,
   dropNode,
   type FlowDirection,
   layoutWorkflow,
   moveNode,
+  openingView,
   type Point,
   resizeNode,
   roundedPath,
   titleLines,
+  type View,
   widthLimits,
 } from '../shared/layout';
 import { issueText } from '../shared/issues';
@@ -442,65 +445,115 @@ function Connection(props: EdgeProps<FlowEdge>) {
 const edgeTypes = { flow: Connection };
 
 /**
- * Fits everything into the pane: at first, when it is tidied, when the pane is
- * resized, and when an added step would be out of sight, unless someone has
- * since looked closer or moved around. The layout's own bounds are used, so this does not depend on
- * when React Flow has measured nodes.
+ * Shows a workflow when it is opened, tidied up or given a new amount of
+ * room, unless the user has moved the view. Where not all of it fits, it
+ * follows a run from step to step and shows a step that is selected.
  */
 function FitToLayout({
-  bounds,
+  layout,
   steps,
   tidied,
+  runId,
+  reachedId,
+  selectedId,
 }: {
-  bounds: { x: number; y: number; width: number; height: number };
+  layout: BoardLayout;
   steps: string;
   tidied: number;
+  runId: string | undefined;
+  /** The step the run on the board has got to. */
+  reachedId: string | undefined;
+  selectedId: string | undefined;
 }) {
   const { setViewport, getViewport } = useReactFlow();
-  const fitted = useRef<{ x: number; y: number; zoom: number }>(undefined);
+  const fitted = useRef<View>(undefined);
   const lastTidied = useRef(tidied);
   const lastSize = useRef('');
-  const latest = useRef(bounds);
-  latest.current = bounds;
+  const latest = useRef(layout);
+  latest.current = layout;
+  const moved = () => {
+    const now = getViewport();
+    const last = fitted.current;
+    return (
+      last !== undefined &&
+      (Math.abs(now.x - last.x) > 1 ||
+        Math.abs(now.y - last.y) > 1 ||
+        Math.abs(now.zoom - last.zoom) > 0.001)
+    );
+  };
+  const go = (view: View) => {
+    fitted.current = { x: view.x, y: view.y, zoom: view.zoom };
+    void setViewport(fitted.current);
+  };
   useEffect(() => {
     const pane = document.querySelector('.react-flow');
     if (pane === null) return;
     const fit = () => {
-      const now = getViewport();
-      const last = fitted.current;
-      const moved =
-        last !== undefined &&
-        (Math.abs(now.x - last.x) > 1 ||
-          Math.abs(now.y - last.y) > 1 ||
-          Math.abs(now.zoom - last.zoom) > 0.001);
-      const { x, y, width, height } = latest.current;
-      const visible =
-        x * now.zoom + now.x >= 0 &&
-        y * now.zoom + now.y >= 0 &&
-        (x + width) * now.zoom + now.x <= pane.clientWidth &&
-        (y + height) * now.zoom + now.y <= pane.clientHeight;
       const size = pane.clientWidth + ' ' + pane.clientHeight;
       const resized = size !== lastSize.current;
       lastSize.current = size;
-      if (lastTidied.current === tidied && (moved || (visible && !resized)))
-        return;
+      const tidying = lastTidied.current !== tidied;
       lastTidied.current = tidied;
-      // A workflow with a step or two is not blown up to fill the pane.
-      fitted.current = getViewportForBounds(
+      if (!tidying && moved()) return;
+      const last = fitted.current;
+      const next = openingView(
         latest.current,
-        pane.clientWidth,
-        pane.clientHeight,
-        0.2,
+        { width: pane.clientWidth, height: pane.clientHeight },
         largestZoom,
-        '36px',
       );
-      void setViewport(fitted.current);
+      if (last !== undefined && !tidying && !resized) {
+        const { x, y, width, height } = latest.current;
+        const visible =
+          x * last.zoom + last.x >= 0 &&
+          y * last.zoom + last.y >= 0 &&
+          (x + width) * last.zoom + last.x <= pane.clientWidth &&
+          (y + height) * last.zoom + last.y <= pane.clientHeight;
+        // One that has to be scrolled stays where it was scrolled to.
+        if (visible || !next.whole) return;
+      }
+      const scrolled =
+        last !== undefined &&
+        !tidying &&
+        !next.whole &&
+        last.zoom === next.zoom;
+      go(scrolled ? { ...next, y: last.y } : next);
     };
     const observer = new ResizeObserver(fit);
     observer.observe(pane);
     fit();
     return () => observer.disconnect();
   }, [setViewport, getViewport, steps, tidied]);
+
+  /** Scrolls only as needed, and only when the step's middle is out of view. */
+  const reveal = (id: string) => {
+    const pane = document.querySelector('.react-flow');
+    const box = boxOf(latest.current, id);
+    if (pane === null || box === undefined) return;
+    const now = getViewport();
+    const x = (box.x + box.width / 2) * now.zoom + now.x;
+    const y = (box.y + box.height / 2) * now.zoom + now.y;
+    const across = x >= 0 && x <= pane.clientWidth;
+    const down = y >= 0 && y <= pane.clientHeight;
+    if (across && down) return;
+    go({
+      zoom: now.zoom,
+      x: across ? now.x : now.x + pane.clientWidth / 2 - x,
+      // Leaves more room below, where the steps that follow are.
+      y: down ? now.y : now.y + pane.clientHeight / 3 - y,
+    });
+  };
+  // A run is followed from its start, until the user looks elsewhere or at
+  // one step in particular.
+  useEffect(() => {
+    if (runId !== undefined) fitted.current = getViewport();
+  }, [runId]);
+  useEffect(() => {
+    if (reachedId !== undefined && selectedId === undefined && !moved())
+      reveal(reachedId);
+  }, [runId, reachedId]);
+  useEffect(() => {
+    if (selectedId !== undefined) reveal(selectedId);
+  }, [selectedId]);
   return null;
 }
 
@@ -660,6 +713,19 @@ export function Board({
   }));
 
   const running = view?.status === 'running';
+  // The events say where a run got to even when it was too quick to be drawn
+  // on the way. A repeat only starts and ends around the steps in it.
+  const reachedId = useMemo(
+    () =>
+      view?.events.findLast(
+        (event) =>
+          event.type === 'node.started' &&
+          layout.nodes.some(
+            (item) => item.id === event.nodeId && item.node.type !== 'repeat',
+          ),
+      )?.nodeId,
+    [view?.events, layout],
+  );
   const around = useMemo(
     () => detours(layout, (node) => outputPorts[node.type]),
     [layout],
@@ -701,6 +767,8 @@ export function Board({
           flow.current = instance;
         }}
         minZoom={0.2}
+        // The wheel scrolls; with Ctrl, or by pinching, it zooms.
+        panOnScroll
         nodesDraggable
         nodeDragThreshold={4}
         onNodeDrag={(_event, _node, dragged) => move(dragged)}
@@ -759,12 +827,15 @@ export function Board({
         proOptions={{ hideAttribution: true }}
       >
         <FitToLayout
-          bounds={layout}
+          layout={layout}
           steps={layout.nodes
             .map((item) => item.id)
             .sort()
             .join(' ')}
           tidied={tidied}
+          runId={view?.runId}
+          reachedId={reachedId}
+          selectedId={selectedNodeId}
         />
         <Panel position="top-left">
           <button

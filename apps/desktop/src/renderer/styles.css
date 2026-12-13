@@ -927,8 +927,9 @@ p.send-section {
 }
 .history button {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 4px 10px;
   width: 100%;
   padding: 9px 16px;
   background: none;
@@ -944,6 +945,11 @@ p.send-section {
 .history .muted {
   margin-left: auto;
   font-size: 12px;
+}
+.history small {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+  color: var(--muted);
 }
 
 /* Inspector */

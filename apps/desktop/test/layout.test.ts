@@ -2,6 +2,7 @@ import { describe, expect, test } from '@jest/globals';
 import type { WorkflowGraph } from '@project-neo/workflow-core';
 import {
   arrangementOf,
+  boxOf,
   detours,
   dropNode,
   edgeId,
@@ -10,6 +11,7 @@ import {
   moveNode,
   nodeSize,
   noteHeight,
+  openingView,
   resizeNode,
   roundedPath,
   titleLines,
@@ -316,5 +318,58 @@ describe('steps arranged by hand', () => {
     expect(titleLines('Short', 220)).toBe(1);
     expect(titleLines('x'.repeat(40), 220)).toBe(2);
     expect(titleLines('word '.repeat(200), 220)).toBe(maxTitleLines);
+  });
+});
+
+describe('how a workflow is first shown', () => {
+  const pane = { width: 750, height: 600 };
+
+  test('whole, centred and not blown up, when it can be read', () => {
+    const view = openingView(
+      { x: 0, y: 0, width: 200, height: 100 },
+      pane,
+      1.2,
+    );
+    expect(view).toEqual({ whole: true, zoom: 1.2, x: 255, y: 240 });
+  });
+
+  test('from its start, at a readable size, when it is long', () => {
+    const view = openingView(
+      { x: -20, y: 10, width: 220, height: 2000 },
+      pane,
+      1.2,
+    );
+    expect(view.whole).toBe(false);
+    expect(view.zoom).toBe(0.85);
+    // Its top is just inside the pane, and its middle in the middle.
+    expect(10 * view.zoom + view.y).toBeCloseTo(36);
+    expect(90 * view.zoom + view.x).toBeCloseTo(375);
+  });
+
+  test('never wider than the pane', () => {
+    const long = openingView(
+      { x: 0, y: 0, width: 1100, height: 3000 },
+      pane,
+      1.2,
+    );
+    expect(long.x).toBeCloseTo(36);
+    expect(long.zoom).toBeCloseTo(678 / 1100);
+    const wide = openingView(
+      { x: 0, y: 0, width: 2000, height: 300 },
+      pane,
+      1.2,
+    );
+    expect(wide.zoom).toBeCloseTo(678 / 2000);
+    expect(150 * wide.zoom + wide.y).toBeCloseTo(300);
+  });
+
+  test('finds steps inside a repeat on the board itself', () => {
+    const layout = layoutWorkflow(example().workflow);
+    const group = boxOf(layout, 'wait_for_job')!;
+    const inside = boxOf(layout, 'poll_request')!;
+    expect(inside.x).toBeGreaterThan(group.x);
+    expect(inside.y).toBeGreaterThan(group.y);
+    expect(inside.x + inside.width).toBeLessThan(group.x + group.width);
+    expect(boxOf(layout, 'gone')).toBeUndefined();
   });
 });

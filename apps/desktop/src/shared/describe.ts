@@ -5,6 +5,7 @@ import type {
   ValueSpec,
   WorkflowNode,
 } from '@project-neo/workflow-core';
+import { nodeTitle } from '@project-neo/workflow-core';
 import { fieldLabel } from './fields';
 
 export function formatDuration(ms: number): string {
@@ -15,16 +16,8 @@ export function formatDuration(ms: number): string {
   );
 }
 
-/** Names a step for people: its own name, or else its ID made readable. */
-export function nodeTitle(node: { id: string; name?: string | undefined }) {
-  return node.name ?? readableId(node.id);
-}
-
-/** create_job becomes Create job. */
-function readableId(id: string) {
-  const words = id.replace(/[_-]+/g, ' ').trim();
-  return words === '' ? id : words[0]!.toUpperCase() + words.slice(1);
-}
+export { nodeTitle };
+const readableId = (id: string) => nodeTitle({ id });
 
 /** Looks a step's name up by its ID. */
 export type NameStep = (id: string) => string;

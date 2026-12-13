@@ -216,8 +216,8 @@ test('keeps every connection drawn while a run updates the board', async () => {
 });
 
 /** Writes a workflow into the profile's database before the app starts. */
-async function seedWorkflow(bundle: unknown) {
-  const store = await openSqliteStore(join(userData, 'workspace.db'));
+async function seedWorkflow(bundle: unknown, folder = userData) {
+  const store = await openSqliteStore(join(folder, 'workspace.db'));
   const service = await openAppService({
     store,
     http: { execute: () => Promise.reject(new Error('No HTTP in seeding.')) },
@@ -490,6 +490,129 @@ test('connects steps by dragging and deletes a connection', async () => {
   await app.evaluate(({ app: electronApp }) => electronApp.quit());
   await exited;
   running = undefined;
+});
+
+test('shows a long workflow readably, says what it needs and why it failed', async () => {
+  const steps = 8;
+  const id = (index: number) => 'echo_' + index;
+  // Added to the demo project, whose API has an endpoint to call.
+  const before = await launch();
+  await expect(
+    (await before.firstWindow()).getByTestId('node-create_job'),
+  ).toBeVisible();
+  await closeApp(before);
+  const bundle = {
+    bundleVersion: 1,
+    requests: [
+      {
+        id: 'req_echo',
+        revision: 1,
+        name: 'Echo',
+        method: 'GET',
+        url: {
+          base: { kind: 'environment', name: 'baseUrl' },
+          path: '/health',
+        },
+        auth: { kind: 'bearer', token: { kind: 'secret', name: 'session' } },
+      },
+    ],
+    workflow: {
+      schemaVersion: 1,
+      id: 'wf_long',
+      revision: 1,
+      name: 'A long one',
+      environmentRequirements: ['baseUrl'],
+      entryNodeId: id(0),
+      nodes: [
+        ...Array.from({ length: steps }, (_, index) => ({
+          id: id(index),
+          type: 'request',
+          requestRef: { id: 'req_echo' },
+        })),
+        {
+          id: 'check_last',
+          type: 'assert',
+          predicate: {
+            op: 'eq',
+            left: {
+              kind: 'stepOutput',
+              nodeId: id(steps - 1),
+              path: '/response/status',
+            },
+            right: { kind: 'literal', value: 201 },
+          },
+        },
+        { id: 'done', type: 'end', outcome: 'passed' },
+      ],
+      edges: [
+        ...Array.from({ length: steps }, (_, index) => ({
+          from: id(index),
+          port: 'response',
+          to: index + 1 < steps ? id(index + 1) : 'check_last',
+        })),
+        { from: 'check_last', port: 'pass', to: 'done' },
+      ],
+      limits: { maxRunDurationMs: 10_000, maxNodeInvocations: 20 },
+    },
+  };
+  await seedWorkflow(bundle, projectFolder());
+  const app = await launch();
+  const page = await app.firstWindow();
+  await page.getByTestId('workflow-wf_long').click();
+  const first = page.getByTestId('node-' + id(0));
+  const check = page.getByTestId('node-check_last');
+  await expect(first).toBeInViewport({ ratio: 0.99 });
+  expect((await first.boundingBox())!.width).toBeGreaterThan(170);
+  await expect(check).not.toBeInViewport();
+
+  // What is missing is said before running, with a way to add it.
+  const run = page.getByRole('button', { name: 'Run', exact: true });
+  await expect(run).toBeDisabled();
+  await capture(page, 'missing-secret.png');
+  await page
+    .getByRole('button', {
+      name: 'Local demo API needs the secret session before this can run',
+    })
+    .click();
+  const secrets = page.getByTestId('secrets-panel');
+  await secrets.getByLabel('Secret name').fill('session');
+  await secrets.getByLabel('Secret value').fill('hunter2');
+  await secrets.getByRole('button', { name: 'Add secret' }).click();
+  await page.getByRole('tab', { name: 'Workflows' }).click();
+
+  // The board follows the run to the step that failed.
+  await run.click();
+  await expect(page.getByTestId('run-status')).toHaveText('Failed');
+  await expect(check).toBeInViewport({ ratio: 0.99 });
+  const why = 'Check last: Echo 7 returned 200, expected 201';
+  await expect(page.getByTestId('run-problem')).toHaveText(why);
+  await capture(page, 'long-run.png');
+
+  // The wheel scrolls, and picking a step in the list brings it into view.
+  await page.getByTestId('run-steps').getByRole('button').first().click();
+  await expect(first).toBeInViewport({ ratio: 0.99 });
+  await page
+    .locator('.react-flow__pane')
+    .hover({ position: { x: 20, y: 300 } });
+  const start = (await first.boundingBox())!;
+  await page.mouse.wheel(0, 200);
+  await expect
+    .poll(async () => (await first.boundingBox())!.y)
+    .toBeLessThan(start.y - 50);
+  expect((await first.boundingBox())!.width).toBeCloseTo(start.width, 3);
+
+  // An earlier run is not called the last one.
+  await page.getByRole('button', { name: 'Close step' }).click();
+  await run.click();
+  await expect(page.getByRole('tab', { name: 'History (2)' })).toBeVisible();
+  await page.getByRole('tab', { name: /^History/ }).click();
+  const history = page.getByTestId('history').getByRole('button');
+  await expect(history.first()).toContainText(why);
+  await expect(page.locator('.shown-run')).toContainText('Last run');
+  await history.last().click();
+  await expect(page.locator('.shown-run')).toContainText('Run from');
+  await capture(page, 'earlier-run.png');
+  await closeApp(app);
 });
 
 test('lets steps be moved and widened, and tidied up again', async () => {
@@ -1017,7 +1140,9 @@ test('lets an AI agent show a flow, and run one only when allowed', async () => 
     );
     await capture(page, 'notes-editing.png');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByTestId('edit-status')).toContainText('Ready');
+    await expect(page.getByTestId('edit-status')).toHaveText(
+      'Local demo API needs the secret api_token before this can run',
+    );
     await expect(page.getByTestId('node-create_order')).toContainText(
       'Any product will do here',
     );

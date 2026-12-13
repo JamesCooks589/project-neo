@@ -34,6 +34,7 @@ import {
   selectionAfterReload,
 } from '../shared/history';
 import { groupIssues } from '../shared/issues';
+import { describeMissing, missingIn } from '../shared/needs';
 import type { InputTexts } from '../shared/run-inputs';
 import { matchesSearch, timeAgo } from '../shared/search';
 import {
@@ -62,7 +63,13 @@ import { recall, remember } from './remember';
 import { RequestsView } from './RequestsView';
 import { StatusBadge } from './Results';
 import { RunDialog } from './RunDialog';
-import { byAgent, type PanelTab, SidePanel, type StepTab } from './SidePanel';
+import {
+  byAgent,
+  type PanelTab,
+  SidePanel,
+  type StepTab,
+  when,
+} from './SidePanel';
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
@@ -124,6 +131,8 @@ export function ProjectScreen({
   const [arrangements, setArrangements] = useState<Record<string, Arrangement>>(
     {},
   );
+  // Names of the current environment's secrets, once known.
+  const [secrets, setSecrets] = useState<{ of: string; names: string[] }>();
   const [libraryLoaded, setLibraryLoaded] = useState(false);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   // The latest run of each workflow in this environment.
@@ -311,6 +320,22 @@ export function ProjectScreen({
       .catch((failure: unknown) => setError(message(failure)));
   }, [api, loads, libraryLoaded, workflowId, inEnvironment]);
 
+  // Secrets are added on another screen, so look again on coming back.
+  useEffect(() => {
+    if (screen !== 'workflows' || environmentId === undefined) return;
+    let current = true;
+    api
+      .listSecrets(environmentId)
+      .then((names) => {
+        if (current) setSecrets({ of: environmentId, names });
+      })
+      // Then a missing one only shows when the workflow runs.
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [api, screen, environmentId]);
+
   const lastFinished = runs.find((item) => item.status !== 'running')?.runId;
   useEffect(() => {
     if (lastFinished === undefined) {
@@ -422,7 +447,22 @@ export function ProjectScreen({
     [projectId, loadLibrary, loadWorkflow, showRun, runLoads],
   );
 
+  const environment = environments.find((item) => item.id === environmentId);
+  const missing = useMemo(() => {
+    if (shown === undefined || !libraryLoaded) return undefined;
+    // Until they are known, no secret is called missing.
+    const known = environmentId === undefined || secrets?.of === environmentId;
+    const found = missingIn(shown, requests, environment, secrets?.names ?? []);
+    return describeMissing(
+      known ? found : { ...found, secrets: [] },
+      environment?.name,
+    );
+  }, [shown, libraryLoaded, requests, environment, environmentId, secrets]);
+
   const running = view?.status === 'running';
+  // An older run may have been picked from the history.
+  const older =
+    view !== undefined && runs[0] !== undefined && runs[0].runId !== view.runId;
   // The run on screen may be of an earlier version of what is on the board.
   const outdated =
     view !== undefined &&
@@ -688,7 +728,6 @@ export function ProjectScreen({
     return () => window.removeEventListener('keydown', listener);
   }, []);
 
-  const environment = environments.find((item) => item.id === environmentId);
   const listed = workflows.filter((item) =>
     matchesSearch(search, item.name, item.note),
   );
@@ -919,10 +958,14 @@ export function ProjectScreen({
               <button
                 type="button"
                 className={running ? 'danger' : 'primary'}
-                disabled={starting || (!running && shownIssues.length > 0)}
+                disabled={
+                  starting ||
+                  (!running &&
+                    (shownIssues.length > 0 || missing !== undefined))
+                }
                 title={
-                  running || environment === undefined
-                    ? undefined
+                  running || environment === undefined || missing !== undefined
+                    ? missing
                     : 'Run in ' + environment.name
                 }
                 onClick={() => void runOrCancel()}
@@ -935,7 +978,16 @@ export function ProjectScreen({
             <div className="status-bar">
               <span data-testid="edit-status">
                 {dirty ? <strong>Unsaved changes</strong> : null}
-                {shownIssues.length === 0 ? (
+                {shownIssues.length === 0 && missing !== undefined ? (
+                  <button
+                    type="button"
+                    className="link warning"
+                    title="Add it under Environments"
+                    onClick={() => setScreen('environments')}
+                  >
+                    {missing}
+                  </button>
+                ) : shownIssues.length === 0 ? (
                   'Ready to run' +
                   (environment === undefined ? '' : ' in ' + environment.name)
                 ) : (
@@ -955,7 +1007,12 @@ export function ProjectScreen({
               </span>
               {view === undefined ? null : (
                 <span className="shown-run">
-                  {outdated ? 'Changed since this run' : 'Last run'}
+                  {outdated
+                    ? 'Changed since this run'
+                    : older
+                      ? 'Run from ' +
+                        when(record?.startedAt ?? view.events[0]?.timestamp)
+                      : 'Last run'}
                   <StatusBadge status={view.status} testId="run-status" />
                   {record === undefined
                     ? ''

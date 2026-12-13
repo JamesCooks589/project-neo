@@ -32,16 +32,21 @@ the current environment. Pick one to see it on the board, or press **New**.
 
 - **Board:** The main flow runs top to bottom. A repeat step is a group whose
   steps run left to right. Each step shows its type, name and a one-line
-  summary, such as the request's method and path or what is checked.
+  summary, such as the request's method and path or what is checked. A long
+  workflow opens at its start in a readable size. Scroll to see the rest; hold
+  Ctrl while scrolling, or pinch, to zoom.
 - **Run:** Runs the workflow in the current environment. If it starts from
-  values you give it, they are asked for first. While it runs, steps show their
-  status and the connections taken are highlighted.
+  values you give it, they are asked for first. If the environment lacks a
+  secret or value it needs, the app says which, and Run waits until you add it.
+  While it runs, steps show their
+  status, the connections taken are highlighted and the board follows along.
 - **Step results:** Click a step, then **Result**, to see the request it sent
   and the response it got, what a check compared, or why it failed. A step that
   ran several times has a result for each round.
 - **About, Run and History:** With no step selected, the side panel shows the
   workflow's name, note and inputs, the steps of the run in order, or earlier
-  runs. Selecting an earlier run shows it on the board.
+  runs. Selecting an earlier run shows it on the board. A run that did not pass
+  says why, such as which request returned 401 when 200 was expected.
 
 Runs an AI agent starts appear live as well, and say **by an agent** in the
 history. A workflow's note is shown above its board.

@@ -56,6 +56,7 @@ export const runs = sqliteTable(
     status: text('status').notNull(),
     startedAt: text('started_at').notNull(),
     finishedAt: text('finished_at'),
+    problem: text('problem'),
     record: text('record', { mode: 'json' }).$type<RunRecord>().notNull(),
   },
   (table) => [

@@ -121,10 +121,26 @@ describe('real HTTP transport', () => {
     const before = fixture.observations.length;
     await expect(
       http.execute(request('/disconnect'), signal()),
-    ).rejects.toMatchObject({ issue: { code: 'TRANSPORT_ERROR' } });
+    ).rejects.toMatchObject({
+      issue: {
+        code: 'TRANSPORT_ERROR',
+        message: expect.stringContaining('closed the connection'),
+      },
+    });
     expect(fixture.observations.slice(before)).toEqual([
       { method: 'GET', path: '/disconnect' },
     ]);
+  });
+
+  test('says when nothing is running at the address', async () => {
+    // Port 9 is reserved for discarding data, so nothing answers HTTP there.
+    await expect(
+      http.execute({ ...request('/'), url: 'http://localhost:9/' }, signal()),
+    ).rejects.toMatchObject({
+      issue: {
+        message: expect.stringContaining('Nothing is running at that address'),
+      },
+    });
   });
 
   test('rejects invalid adapter limits', () => {

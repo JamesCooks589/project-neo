@@ -5,7 +5,11 @@ import {
   referencedRequestIds,
   ServiceError,
 } from '@project-neo/app-service';
-import type { JsonValue } from '@project-neo/workflow-core';
+import {
+  type BundleReference,
+  bundleReferences,
+  type JsonValue,
+} from '@project-neo/workflow-core';
 import { z } from 'zod';
 import { formatGuide, instructions } from './guide';
 import { describeRun, describeStep } from './runs';
@@ -79,6 +83,55 @@ function givenName(flow: Record<string, unknown>) {
     : 'a flow';
 }
 
+type OpenProject = Awaited<ReturnType<AgentProjects['open']>>;
+
+/** The values and secrets a flow names, and the environments that have them. */
+async function needsOf(
+  { service, secretNames }: OpenProject,
+  references: BundleReference[],
+) {
+  const environments = await service.environments.list();
+  const needed = (
+    kind: BundleReference['kind'],
+    isSet: (
+      environment: (typeof environments)[number],
+      name: string,
+    ) => boolean,
+  ) =>
+    [
+      ...new Set(
+        references
+          .filter((reference) => reference.kind === kind)
+          .map((reference) => reference.name),
+      ),
+    ].map((name) => ({
+      name,
+      setInEnvironments: environments
+        .filter((item) => isSet(item, name))
+        .map((item) => item.id),
+    }));
+  return {
+    environmentValues: needed('environment', (item, name) =>
+      Object.hasOwn(item.values, name),
+    ),
+    secrets: needed('secret', (item, name) =>
+      secretNames(item.id).includes(name),
+    ),
+  };
+}
+
+/** A saved flow with the requests it uses. */
+async function savedFlow({ service }: OpenProject, flowId: string) {
+  const workflow = await service.workflows.get(flowId);
+  const used = referencedRequestIds(workflow);
+  const requests = await service.requests.list();
+  return {
+    bundleVersion: 1 as const,
+    requests: requests.filter((item) => used.has(item.id)),
+    workflow,
+  };
+}
+
 /** Creates one server. Serving is stateless, so each request gets its own. */
 export function createAgentServer(options: AgentToolsOptions): McpServer {
   const server = new McpServer(
@@ -141,31 +194,9 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
   }
 
   /** What saving a flow would change, and what it needs to run. */
-  async function review(
-    { service, secretNames }: Awaited<ReturnType<AgentProjects['open']>>,
-    flow: unknown,
-  ) {
+  async function review(project: OpenProject, flow: unknown) {
+    const { service } = project;
     const preview = await service.previewImport(flow);
-    const environments = await service.environments.list();
-    const needed = (
-      kind: 'secret' | 'environment',
-      isSet: (
-        environment: (typeof environments)[number],
-        name: string,
-      ) => boolean,
-    ) =>
-      [
-        ...new Set(
-          preview.references
-            .filter((reference) => reference.kind === kind)
-            .map((reference) => reference.name),
-        ),
-      ].map((name) => ({
-        name,
-        setInEnvironments: environments
-          .filter((item) => isSet(item, name))
-          .map((item) => item.id),
-      }));
     const changed = new Set(
       preview.changes
         .filter((item) => item.kind === 'request' && item.change === 'updated')
@@ -180,12 +211,7 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
       bundle: preview.bundle,
       changes: preview.changes,
       needs: {
-        environmentValues: needed('environment', (item, name) =>
-          Object.hasOwn(item.values, name),
-        ),
-        secrets: needed('secret', (item, name) =>
-          secretNames(item.id).includes(name),
-        ),
+        ...(await needsOf(project, preview.references)),
         // Saved requests are shared, so changing one changes other flows.
         ...(affected.length === 0
           ? {}
@@ -277,25 +303,20 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
     {
       title: 'Read a flow',
       description:
-        'Returns a saved flow with the requests it uses, and anything stopping it from running. Keep its revision numbers if you change it.',
+        'Returns a saved flow with the requests it uses, any issues in it, and the environment values and secrets it needs, with the environments that have each one. It can run in an environment that has them all. Keep its revision numbers if you change it.',
       inputSchema: z.object({ projectId, flowId: z.string() }),
       annotations: readOnly,
     },
     ({ projectId, flowId }) =>
       answer('get_flow', projectId, async (about) => {
         about(flowId);
-        const { service } = await options.projects.open(projectId);
-        const workflow = await service.workflows.get(flowId);
-        about(workflow.name);
-        const used = referencedRequestIds(workflow);
-        const requests = await service.requests.list();
+        const project = await options.projects.open(projectId);
+        const flow = await savedFlow(project, flowId);
+        about(flow.workflow.name);
         return {
-          flow: {
-            bundleVersion: 1,
-            requests: requests.filter((item) => used.has(item.id)),
-            workflow,
-          },
-          issues: await service.workflows.validate(flowId),
+          flow,
+          issues: await project.service.workflows.validate(flowId),
+          needs: await needsOf(project, bundleReferences(flow)),
         };
       }),
   );
@@ -377,7 +398,7 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
     {
       title: 'Run a flow',
       description:
-        'Runs a saved flow, sending real requests to the environment you name. Only works where get_project says runsAllowed for that environment. Returns what each step did, or the run ID if it takes longer than a short wait.',
+        'Runs a saved flow, sending real requests to the environment you name. Only works where get_project says runsAllowed for that environment. Nothing is sent if the environment lacks a value or secret the flow needs. Returns what each step did, or the run ID if it takes longer than a short wait.',
       inputSchema: z.object({
         projectId,
         flowId: z.string(),
@@ -396,14 +417,39 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
     ({ projectId, flowId, environmentId, inputs }) =>
       answer('run_flow', projectId, async (about) => {
         about(flowId);
-        const { service } = await options.projects.open(projectId);
-        about((await service.workflows.get(flowId)).name);
+        const project = await options.projects.open(projectId);
+        const { service } = project;
+        const flow = await savedFlow(project, flowId);
+        about(flow.workflow.name);
         const environment = await service.environments.get(environmentId);
         if (!options.runsAllowed(projectId, environmentId))
           throw new Error(
             'The user has not allowed agents to run flows in ' +
               environment.name +
               '. Ask them to press Run themselves, or to allow that environment under AI agents in Project Neo.',
+          );
+        // Found out now, rather than as a failed run in the history.
+        const needs = await needsOf(project, bundleReferences(flow));
+        const missing = (items: typeof needs.secrets) =>
+          items
+            .filter((item) => !item.setInEnvironments.includes(environmentId))
+            .map((item) => item.name);
+        const secrets = missing(needs.secrets);
+        const values = missing(needs.environmentValues);
+        if (secrets.length + values.length > 0)
+          throw new Error(
+            'Nothing was sent, because ' +
+              environment.name +
+              ' does not have everything this flow needs. Missing ' +
+              [
+                ...(secrets.length === 0
+                  ? []
+                  : ['secrets: ' + secrets.join(', ')]),
+                ...(values.length === 0
+                  ? []
+                  : ['environment values: ' + values.join(', ')]),
+              ].join('; ') +
+              '. Ask the user to add them in Project Neo, under Environments.',
           );
         const { runId, done } = await service.runs.start({
           workflowId: flowId,
@@ -436,7 +482,7 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
     {
       title: 'List recent runs',
       description:
-        'Lists recent runs, newest first. startedBy says whether the user or an agent started each one; it is missing for older runs.',
+        'Lists recent runs, newest first. problem says why a run did not pass. startedBy says whether the user or an agent started each one; it is missing for older runs.',
       inputSchema: z.object({
         projectId,
         flowId: z.string().optional(),

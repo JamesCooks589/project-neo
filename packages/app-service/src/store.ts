@@ -22,6 +22,8 @@ export interface RunSummary {
   status: RunRecordStatus;
   startedAt: string;
   finishedAt?: string;
+  /** Why it did not pass, in one line. Unknown for older runs. */
+  problem?: string;
 }
 
 export interface RunRecord extends RunSummary {

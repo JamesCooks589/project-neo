@@ -57,7 +57,8 @@ Agents can't run anything until you tick an environment under **Let agents run
 workflows in** your project. Each environment of each project is allowed
 separately, so an agent can run against your local API while anything live
 stays off. get_project tells the agent where it may run. Deleting an
-environment or project ends its permission.
+environment or project ends its permission. A run is also refused, with nothing
+sent, when the environment lacks a secret or value the workflow needs.
 
 Runs an agent started say **by an agent** in the history.
 
