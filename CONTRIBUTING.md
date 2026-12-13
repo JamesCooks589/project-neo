@@ -3,7 +3,7 @@
 Project Neo has a working headless runner, local HTTP fixture, shared
 application service with SQLite storage, and a desktop app that edits, views
 and runs workflows, edits and tries saved requests, manages environments and
-secrets, and imports and exports workflows. The next planned milestone is
+secrets, imports and exports workflows, and serves AI agents over MCP. The next planned milestone is
 crash recovery and other hardening.
 
 ## Set up and verify

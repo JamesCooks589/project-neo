@@ -68,6 +68,7 @@
     "id": "wf_job_polling",
     "revision": 1,
     "name": "Create and verify a job",
+    "note": "Starts a job, asks every second until it is finished, then checks its result.",
     "inputs": {
       "expectedRecordId": {
         "type": "string",

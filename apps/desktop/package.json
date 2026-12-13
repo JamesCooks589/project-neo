@@ -16,6 +16,7 @@
     "@project-neo/app-service": "0.1.0",
     "@project-neo/fixture-api": "0.1.0",
     "@project-neo/http-adapter": "0.1.0",
+    "@project-neo/mcp-server": "0.1.0",
     "@project-neo/sqlite-store": "0.1.0",
     "@project-neo/workflow-core": "0.1.0"
   },
@@ -26,6 +27,7 @@
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.2",
     "@lezer/highlight": "1.2.5",
+    "@modelcontextprotocol/client": "2.5.0",
     "@playwright/test": "1.65.1",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",

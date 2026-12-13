@@ -90,8 +90,9 @@ pre {
 /* Toolbar */
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: end;
-  gap: 16px;
+  gap: 10px;
   padding: 10px 16px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
@@ -100,6 +101,7 @@ pre {
   font-weight: 650;
   font-size: 15px;
   align-self: center;
+  white-space: nowrap;
 }
 .spacer {
   margin-right: auto;
@@ -113,6 +115,7 @@ pre {
 }
 .toolbar .view-switch button {
   min-width: 0;
+  white-space: nowrap;
   padding: 5px 12px;
   border: 0;
   background: none;
@@ -123,18 +126,94 @@ pre {
   color: var(--text);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
 }
-.toolbar label {
-  display: grid;
-  gap: 2px;
-  font-size: 12px;
+.place {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin-right: 12px;
   color: var(--muted);
 }
-.toolbar select {
-  min-width: 160px;
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+
+/* Menus */
+.menu {
+  position: relative;
+  min-width: 0;
+}
+.toolbar .menu-button {
+  display: block;
+  max-width: 230px;
+  overflow: hidden;
+  padding: 5px 10px;
+  border-color: transparent;
+  background: none;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toolbar .menu-button::after {
+  content: ' ▾';
+  color: var(--muted);
+}
+.toolbar .menu-button:hover,
+.toolbar .menu-button[aria-expanded='true'] {
   background: var(--surface-2);
+}
+.menu-list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 220px;
+  max-width: 340px;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.menu-list.right {
+  right: 0;
+  left: auto;
+  min-width: 150px;
+}
+.menu .menu-list button {
+  display: flex;
+  gap: 4px;
+  width: 100%;
+  padding: 7px 10px 7px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text);
+  font-weight: 400;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.menu .menu-list button:hover:not(:disabled),
+.menu .menu-list button:focus {
+  background: var(--surface-2);
+}
+.menu .menu-list button.separate {
+  margin-top: 9px;
+}
+.menu .menu-list button.separate::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  margin-top: -12px;
+  border-top: 1px solid var(--border);
+}
+.menu .menu-list button.danger-text {
+  color: var(--failed);
+}
+.menu-check {
+  flex: none;
+  width: 16px;
 }
 /* Buttons */
 .toolbar button,
@@ -158,7 +237,7 @@ button.primary {
 button.danger {
   background: var(--failed);
   border-color: var(--failed);
-  color: #fff;
+  color: var(--accent-text);
 }
 .inspector button.danger {
   background: none;
@@ -190,9 +269,31 @@ button:disabled {
 .banner.warning {
   color: var(--errored);
 }
-.banner.editing {
+.banner.about {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+/* One line that is always there, so the board never jumps as it changes. */
+.status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 36px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
   color: var(--muted);
   font-size: 13px;
+  white-space: nowrap;
+}
+.status-bar > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+button.link.warning {
+  color: var(--errored);
 }
 .banner ul {
   margin: 4px 0 0;
@@ -209,11 +310,19 @@ button:disabled {
 .workspace {
   flex: 1;
   display: grid;
-  grid-template-columns: 1fr 400px;
+  grid-template-columns: 250px minmax(0, 1fr) 380px;
+  min-height: 0;
+}
+.stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   min-height: 0;
 }
 .board {
   position: relative;
+  flex: 1;
+  min-height: 0;
   min-width: 0;
 }
 .empty {
@@ -239,23 +348,23 @@ button:disabled {
 .react-flow__node-repeat {
   z-index: 0;
 }
+.board-host {
+  height: 100%;
+}
+/* Outputs show on the step under the pointer, ready to be dragged from. */
 .react-flow__handle {
-  opacity: 0;
-  pointer-events: none;
-}
-.is-editing .react-flow__handle {
-  opacity: 1;
-  pointer-events: auto;
-  width: 10px;
-  height: 10px;
-  background: var(--surface);
-  border: 2px solid var(--accent);
-}
-.is-editing .react-flow__handle.source {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--surface);
   background: var(--accent);
+  opacity: 0;
+}
+.react-flow__node:hover > * > .react-flow__handle.source,
+.react-flow__handle.source.connectingfrom {
+  opacity: 1;
   cursor: crosshair;
 }
-.is-editing .react-flow__handle.drop-target {
+.react-flow__handle.drop-target {
   inset: 0;
   width: auto;
   height: auto;
@@ -263,41 +372,151 @@ button:disabled {
   border: 0;
   border-radius: inherit;
   background: transparent;
-  cursor: pointer;
+  opacity: 1;
 }
-.is-editing .react-flow__handle.drop-target.connectingto.valid {
+.react-flow__handle.drop-target.connectingto.valid {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
-.handle-label {
+.react-flow__edge {
+  cursor: pointer;
+}
+.edge-label {
   position: absolute;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 10px;
+  z-index: 1;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--bg);
   color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
   white-space: nowrap;
   pointer-events: none;
 }
-.react-flow__handle-right .is-editing .react-flow__handle.drop-target {
-  inset: 0;
-  width: auto;
-  height: auto;
-  transform: none;
+.edge-label:has(> button:only-child) {
+  padding: 0;
+}
+
+/* Buttons that add a step in one place */
+.add-here {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: all;
+}
+.add-here span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+.add-here:hover,
+.add-here:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.add-here:hover span {
+  color: inherit;
+}
+.add-here.after.down {
+  top: calc(100% + 10px);
+  transform: translateX(-50%);
+}
+.add-here.after.right {
+  left: calc(100% + 10px);
+  transform: translateY(-50%);
+}
+.add-here.before.down {
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+.add-here.before.right {
+  top: 50%;
+  right: calc(100% + 2px);
+  transform: translateY(-50%);
+}
+.add-here.between {
+  top: 50%;
+  left: calc(100% + 6px);
+  opacity: 0.55;
+  transform: translateY(-50%);
+}
+.add-here.between:hover,
+.add-here.between:focus-visible {
+  opacity: 1;
+}
+.add-step {
+  position: absolute;
+  z-index: 15;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: 290px;
+  max-height: min(440px, calc(100% - 24px));
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+.add-step input {
+  margin: 10px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.add-step-lists {
+  padding: 0 6px 8px;
+  overflow: auto;
+}
+.add-step h2 {
+  margin: 6px 6px 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.add-step ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.add-step p,
+.add-step .link {
+  margin: 4px 6px 8px;
+  font-size: 12px;
+}
+.add-step li button {
+  display: grid;
+  width: 100%;
+  padding: 6px;
   border: 0;
-  border-radius: inherit;
-  background: transparent;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
   cursor: pointer;
 }
-.is-editing .react-flow__handle.drop-target.connectingto.valid {
-  box-shadow: inset 0 0 0 2px var(--accent);
+.add-step li button:hover,
+.add-step li button:focus {
+  background: var(--surface-2);
 }
-.handle-label {
-  top: -16px;
-  left: 12px;
-  transform: none;
-}
-.is-editing .react-flow__edge {
-  cursor: pointer;
+.add-step small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
 }
 .react-flow__edge.is-selected .react-flow__edge-path {
   stroke: var(--text);
@@ -312,9 +531,6 @@ button:disabled {
 }
 .react-flow__edge-path {
   stroke-width: 1.5;
-}
-.react-flow__edge-text {
-  font-size: 11px;
 }
 
 .step {
@@ -359,10 +575,51 @@ button:disabled {
   margin-right: auto;
 }
 .step-title {
-  font-weight: 600;
-  white-space: nowrap;
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+}
+.react-flow__node {
+  cursor: grab;
+}
+.react-flow__node.dragging {
+  cursor: grabbing;
+}
+/* A wide area to grab, with a line that shows on hover. */
+.react-flow__resize-control.line.width-handle {
+  width: 12px;
+  border: 0;
+  background: none;
+  cursor: ew-resize;
+}
+.react-flow__resize-control.line.width-handle::after {
+  content: '';
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  left: 4px;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+}
+.react-flow__node:hover > .step .width-handle::after,
+.react-flow__node:hover > .repeat .width-handle::after {
+  opacity: 0.35;
+}
+.react-flow__resize-control.width-handle:hover::after {
+  opacity: 1 !important;
+}
+.board-button {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  font-weight: 600;
+  cursor: pointer;
 }
 .step-detail,
 .repeat-detail {
@@ -371,6 +628,20 @@ button:disabled {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.step-note {
+  display: -webkit-box;
+  margin-top: 4px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.repeat .step-note {
+  margin-top: 2px;
+  -webkit-line-clamp: 1;
 }
 .repeat {
   width: 100%;
@@ -424,7 +695,7 @@ button:disabled {
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  color: #fff;
+  color: var(--accent-text);
   background: var(--muted);
   white-space: nowrap;
 }
@@ -443,6 +714,7 @@ button:disabled {
 }
 .badge.status-skipped {
   background: var(--skipped);
+  color: #fff;
 }
 .badge.start {
   background: var(--accent);
@@ -453,6 +725,28 @@ button:disabled {
 }
 
 /* Side panel */
+.panel-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 10px 8px 16px;
+}
+.panel-head > span {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.panel-head button.icon:hover {
+  color: var(--text);
+}
+.to-fix {
+  display: grid;
+  gap: 8px;
+}
+.field textarea.code {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+}
 .panel {
   display: flex;
   flex-direction: column;
@@ -471,6 +765,15 @@ button:disabled {
 .run-summary .badge {
   font-size: 13px;
   padding: 2px 10px;
+}
+.step-about {
+  max-height: 30%;
+  margin: 0;
+  padding: 10px 16px;
+  overflow: auto;
+  border-bottom: 1px solid var(--border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .problem {
   flex-basis: 100%;
@@ -531,40 +834,90 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-.trace .hint {
+.run-steps {
   margin: 0;
-  padding: 10px 16px;
-  color: var(--muted);
-  font-size: 12px;
+  padding: 0;
+  list-style: none;
 }
-.invocation {
-  border-top: 1px solid var(--surface-2);
-}
-.invocation summary {
+.run-steps button {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 16px;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--surface-2);
+  background: none;
+  text-align: left;
   cursor: pointer;
 }
-.invocation .node {
-  font-weight: 600;
+.run-steps button:hover {
+  background: var(--surface-2);
 }
-.invocation .iteration,
-.invocation .port,
-.invocation .duration {
+.run-steps button.in-repeat {
+  padding-left: 34px;
+}
+.run-step-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.run-step-name small {
+  margin-left: 6px;
   color: var(--muted);
+}
+.run-steps .muted {
   font-size: 12px;
 }
-.invocation .duration {
-  margin-left: auto;
-}
-.invocation pre {
+.checks {
+  display: grid;
+  gap: 10px;
   margin: 0;
-  padding: 10px 16px;
+  padding: 12px 16px;
+  list-style: none;
+}
+.checks li {
+  display: flex;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.checks .passed > span:first-child {
+  color: var(--passed);
+}
+.checks .failed > span:first-child {
+  color: var(--failed);
+}
+.checks small {
+  display: block;
+  color: var(--muted);
+}
+.exchange {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px 2px;
+}
+.turns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--muted);
+}
+.turns button.icon:hover:not(:disabled) {
+  color: var(--text);
+}
+.send-section pre {
   max-height: 360px;
+  margin: 8px 0 0;
+  padding: 10px;
   overflow: auto;
+  border-radius: 6px;
   background: var(--surface-2);
+}
+p.send-section {
+  margin: 0;
 }
 
 .history {
@@ -622,12 +975,12 @@ button:disabled {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface-2);
+  color: var(--text);
   font-size: 13px;
 }
 .field textarea {
   resize: vertical;
-  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
-  font-size: 12px;
+  font-family: inherit;
 }
 .field [aria-invalid='true'] {
   border-color: var(--failed);
@@ -807,6 +1160,98 @@ label.check {
 .request-list li button:disabled {
   cursor: default;
   opacity: 0.5;
+}
+.list-actions {
+  display: flex;
+  gap: 6px;
+}
+.list-search {
+  margin: 10px 12px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.workflow-list li button {
+  grid-template-columns: 1fr;
+  gap: 2px;
+}
+.workflow-list .workflow-name {
+  overflow-wrap: anywhere;
+}
+.last-run {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 400;
+}
+.request-list ul:empty {
+  flex: none;
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border);
+}
+.stage-head h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stage-head select {
+  width: 120px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.stage-head .group {
+  display: flex;
+  gap: 4px;
+}
+.empty-board,
+.welcome {
+  display: grid;
+  gap: 14px;
+  align-content: center;
+  justify-items: start;
+  width: min(460px, 90%);
+  height: 100%;
+  margin: 0 auto;
+}
+.empty-board h1,
+.welcome h1 {
+  margin: 0;
+  font-size: 20px;
+}
+.empty-board p,
+.welcome p {
+  margin: 0;
+}
+.empty-board .actions,
+.welcome > .actions {
+  display: flex;
+  gap: 8px;
+}
+.empty-board button,
+.welcome > .actions button {
+  padding: 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-weight: 600;
+  cursor: pointer;
+}
+.empty-board button.primary,
+.welcome > .actions button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
 }
 .request-list .method {
   font-size: 11px;
@@ -1243,4 +1688,206 @@ label.check.replace {
   justify-content: space-between;
   gap: 16px;
   font-size: 13px;
+}
+
+/* AI agents */
+.view.agents {
+  overflow: auto;
+}
+.view[hidden] {
+  display: none;
+}
+.agents-page {
+  display: grid;
+  gap: 16px;
+  width: min(680px, 100%);
+  margin: 0 auto;
+  padding: 24px 20px 40px;
+  box-sizing: border-box;
+}
+.agents-page h2,
+.agents-page h3,
+.agents-page p {
+  margin: 0;
+}
+.agents-page h2 {
+  font-size: 18px;
+}
+.agents-page h3 {
+  font-size: 14px;
+}
+.agents-page section {
+  display: grid;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.agents-choice {
+  display: flex;
+  gap: 10px;
+  align-items: start;
+}
+.agents-choice > span {
+  display: grid;
+  gap: 4px;
+}
+.agents-runs {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.agents-runs legend {
+  padding: 0 4px;
+  font-weight: 700;
+}
+.agents-runs:disabled .agents-choice {
+  opacity: 0.6;
+}
+.agents-choice small,
+.agents-runs small,
+.agents-activity small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.agents-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.agents-actions button {
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-weight: 600;
+  cursor: pointer;
+}
+.agents-actions button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.agents-activity {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.agents-activity li {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  gap: 8px;
+}
+.agents-activity li > span {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.agents-activity time {
+  color: var(--muted);
+}
+.agents-activity .failed > span {
+  color: var(--failed);
+}
+
+/* Workflow header and list */
+.editor-head button.danger {
+  border-color: var(--failed);
+  background: var(--failed);
+  color: var(--accent-text);
+}
+.stage-head .more .menu-button {
+  padding: 6px 10px;
+}
+.dot.status-running {
+  background: var(--running);
+}
+.dot.status-completed,
+.dot.status-passed {
+  background: var(--passed);
+}
+.dot.status-failed {
+  background: var(--failed);
+}
+.dot.status-errored {
+  background: var(--errored);
+}
+.dot.status-cancelled,
+.dot.status-interrupted {
+  background: var(--cancelled);
+}
+
+/* Choosing values */
+.value-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.value-picker > .field,
+.value-picker > small,
+.value-picker > select + select + input {
+  grid-column: 1 / -1;
+}
+.value-picker select,
+.value-picker > input,
+.checks-field select,
+.workflow-input input,
+.workflow-input select {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+}
+.check-row {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--surface-2);
+}
+.check-operator {
+  display: flex;
+  gap: 6px;
+}
+.request-value {
+  display: grid;
+  gap: 6px;
+}
+.request-value > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.workflow-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px auto;
+  gap: 6px;
+}
+.workflow-input input:last-child {
+  grid-column: 1 / 3;
+}
+.inspector button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  text-align: left;
+}
+.inspector summary {
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.limits {
+  display: grid;
+  gap: 12px;
+  padding-top: 10px;
 }

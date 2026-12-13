@@ -1,7 +1,7 @@
 # Headless runner and local fixture
 
 Project Neo can now execute the complete example through real HTTP requests.
-The desktop UI, persistence and MCP adapter remain future milestones.
+The desktop app and its MCP server run workflows through the same engine.
 
 ## Run the example
 
@@ -85,7 +85,8 @@ can still fail when the required value is absent.
 Resolved secrets, authentication values, sensitive header/field names and known
 credential values are redacted in reports and live diagnostics. Encoded raw
 bodies are omitted when redaction is needed, with a redacted marker and the
-original byte count. Field-name detection is heuristic; arbitrary business data
+original byte count. The preview of a JSON body is then its redacted JSON; other
+text is hidden completely. Field-name detection is heuristic; arbitrary business data
 is not automatically classified as sensitive.
 
 Reading a saved JSON report performs no HTTP. No trace replay feature is provided.

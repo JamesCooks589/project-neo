@@ -78,11 +78,9 @@ export function withPath(
 }
 
 /** Renames an input, keeping its position and declaration. */
-export function renameInput(
-  request: RequestDefinition,
-  from: string,
-  to: string,
-): RequestDefinition {
+export function renameInput<
+  T extends { inputs: Record<string, InputDeclaration> },
+>(request: T, from: string, to: string): T {
   if (from === to || Object.hasOwn(request.inputs, to)) return request;
   return {
     ...request,
@@ -96,7 +94,9 @@ export function renameInput(
 }
 
 /** A name for a new input that the request does not use yet. */
-export function newInputName(request: RequestDefinition) {
+export function newInputName(request: {
+  inputs: Record<string, InputDeclaration>;
+}) {
   const taken = new Set(Object.keys(request.inputs));
   return taken.has('input') ? uniqueId(taken, 'input') : 'input';
 }

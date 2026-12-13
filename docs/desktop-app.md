@@ -8,64 +8,79 @@ npm ci
 npm run desktop
 ```
 
-On first launch the app imports the example job-polling workflow and starts a
-local demo API, then points an environment called "Local demo API" at it. The
-workspace database is stored as workspace.db in Electron's user data folder.
-Set NEO_USER_DATA to use a different folder, for example for a clean profile.
+On first launch the app creates a demo project with the example job-polling
+workflow, and an environment called "Local demo API" that points at a small
+API built into the app.
 
-## Using it
+## Projects
 
-- **Board:** The workflow's steps and connections. The main flow runs top to
-  bottom; a repeat step is a group whose body runs left to right. Each step
-  shows its type, name and a one-line summary such as the request method and
-  path or the condition being checked. Select a step to filter the trace.
-- **Run / Cancel:** Runs the selected workflow against the selected
-  environment. While it runs, steps show their status, repeat groups show the
-  current iteration, and the edges actually taken are highlighted.
-- **Events:** The engine's events for the selected run, in order, with their
-  time since the run started.
-- **Trace:** Every step invocation of a finished run, including each loop
-  iteration, with its resolved inputs, output, selected branch and any error.
-- **History:** Earlier runs of the workflow, newest first. Selecting one
-  shows it on the board exactly as it ran.
+A project is usually one API. It has its own workflows, saved requests,
+environments, secrets and run history, and nothing is shared between projects.
+The menu at the top left switches project, and creates, renames or deletes
+one. Beside it is the environment that runs and sends use, such as Local or
+Staging. The app remembers the project, workflow and environment you last had
+open.
 
-Runs started elsewhere through the same service (later, the MCP adapter)
-appear live as well.
+A new project asks where your API runs and starts with an environment called
+Local at that address. If you used the app before it had projects, everything
+you had is in one called **My project**, which you can rename.
 
-## Editing
+## Workflows
 
-Press **New** to create a workflow, or **Edit** to change the one shown. While
-editing, the side panel becomes an inspector and Run is hidden; runs always use
-the saved revision.
+The list on the left shows each workflow with the result of its last run in
+the current environment. Pick one to see it on the board, or press **New**.
 
-- **Add step:** Adds a step with placeholder settings after the selected step,
-  connected to its first free output. Select a step inside a repeat group to
-  add to its body. Only step types that are valid there are offered.
-- **Connect:** Drag from an output dot (labelled with its port, such as true
-  or false) and drop anywhere on another step, or pick the destination under
-  **Then** in the inspector. Each output leads to one step. Connections between
-  the main flow and a repeat body, and back to an earlier step, are refused;
-  use a repeat step to loop.
-- **Inspector:** Edit the selected step's name and settings, make it where
-  runs start, or delete it. Conditions, assertions, bindings and returned
-  values are JSON; changes apply once the text is valid JSON. With nothing
-  selected, it edits the workflow's name, limits and inputs, or deletes it.
-- **Issues:** The draft is checked after every change. Steps with problems
-  are marked and the inspector lists them; the banner shows whether the
-  workflow can run once saved.
-- **Undo, Save, Discard:** Ctrl+Z / Ctrl+Y undo and redo, Ctrl+S saves,
-  Delete removes the selected step or connection and Escape clears the
-  selection. Save stores the next revision. If the workflow was saved
-  elsewhere meanwhile, saving is refused and you can load the newer revision.
-  Closing the window with unsaved changes asks first.
+- **Board:** The main flow runs top to bottom. A repeat step is a group whose
+  steps run left to right. Each step shows its type, name and a one-line
+  summary, such as the request's method and path or what is checked.
+- **Run:** Runs the workflow in the current environment. If it starts from
+  values you give it, they are asked for first. While it runs, steps show their
+  status and the connections taken are highlighted.
+- **Step results:** Click a step, then **Result**, to see the request it sent
+  and the response it got, what a check compared, or why it failed. A step that
+  ran several times has a result for each round.
+- **About, Run and History:** With no step selected, the side panel shows the
+  workflow's name, note and inputs, the steps of the run in order, or earlier
+  runs. Selecting an earlier run shows it on the board.
 
-The board's layout is always automatic, so steps are not dragged around and
-workflows look the same however they were made.
+Runs an AI agent starts appear live as well, and say **by an agent** in the
+history. A workflow's note is shown above its board.
+
+### Editing
+
+There is no separate edit mode. Change anything, and **Save** and **Discard**
+appear; Run becomes **Save and run**.
+
+- **Add a step:** Press **+** before, after or between steps, or
+  **+ Add step**. Saved requests are listed by name, followed by the other
+  kinds of step. Dragging a connection to an empty part of the board adds a
+  step there.
+- **Move and widen:** Drag a step to move it, or its right edge to make room
+  for a long title. **Tidy up** goes back to the automatic layout. This is kept
+  as you do it and is not a change to the workflow, so it needs no saving and
+  is not part of an exported file.
+- **Connect:** Drag from a dot below a step, labelled where there is a choice
+  such as true or false, to another step, or choose the next step under
+  **Then**. Connections between the main flow and the inside of a repeat, and
+  back to an earlier step, are refused; use a repeat step to loop.
+- **Choose values:** What a request is given and what a check compares are
+  chosen from earlier steps, workflow inputs, the environment or a fixed value.
+  After a run, the fields of the real responses are listed. **Edit as JSON** is
+  there for anything more involved.
+- **Problems:** The workflow is checked after every change. Steps with a
+  problem are marked and say what is wrong.
+- **Keys:** Ctrl+Z and Ctrl+Y undo and redo, Ctrl+S saves, Enter opens the
+  focused step, Delete removes the selected step or connection, and Escape
+  closes it.
+
+If the workflow was saved elsewhere meanwhile, for example by an agent, saving
+is refused and you can load the newer version. Leaving with unsaved changes
+asks first.
 
 ## Requests
 
-Switch to **Requests** in the toolbar for the saved request library. Select a
-request to edit it, or press **New**. A request step's inspector also has
+Switch to **Requests** at the top for the project's saved requests. Select a
+request to edit it, or press **New**. A request step's settings also have
 **Open saved request**.
 
 - **URL:** The method, a base URL and a path. Typing a {placeholder} in the
@@ -77,7 +92,7 @@ request to edit it, or press **New**. A request step's inspector also has
 - **Inputs, query, headers, body, authentication and timeout** each have a
   section. JSON bodies are edited directly, or as a template built from
   inputs.
-- **Try it:** Send sends the current draft once with the toolbar's
+- **Try it:** Send sends the current draft once with the current
   environment and the input values given, and shows the status, headers and
   body of the response and the request as sent. Nothing is saved and no run
   is recorded. Secrets are redacted as in run traces.
@@ -88,7 +103,7 @@ request to edit it, or press **New**. A request step's inspector also has
 
 ## Import and export
 
-- **Export…** saves the shown workflow and the saved requests it uses as a
+- **Export…**, in the **⋯** menu, saves the shown workflow and the saved requests it uses as a
   .neo.json bundle. It needs a workflow without issues. Before choosing
   where to save, the dialog lists the secrets the workflow uses, whose
   values are never exported, and warns about credentials typed in as text,
@@ -108,8 +123,8 @@ request to edit it, or press **New**. A request step's inspector also has
 ## Environments
 
 Switch to **Environments** for the values requests read when they run, such
-as baseUrl, and for each environment's secrets. The toolbar's environment
-picker chooses which one runs and sends use.
+as baseUrl, and for each environment's secrets. The environment menu at the
+top chooses which one runs and sends use.
 
 - **Values:** Each value has a name and is text or JSON. Each row says which
   requests and workflows use it, and names they use that the environment
@@ -118,7 +133,7 @@ picker chooses which one runs and sends use.
 - **Secrets:** Tokens and passwords are entered in the Secrets panel and
   apply at once. They are encrypted with the OS keychain through Electron's
   safeStorage (DPAPI on Windows, Keychain on macOS, the desktop secret
-  service on Linux) and kept in secrets.json beside the workspace database,
+  service on Linux) and kept in secrets.json beside the project's database,
   never in it. Only names are sent to the page; a value is never shown again,
   only replaced or removed. On Linux without a secret service, values are
   only obscured, and the panel says so.
@@ -126,17 +141,37 @@ picker chooses which one runs and sends use.
   environment the run or send uses. A missing secret fails that step with
   MISSING_SECRET, and secret values are redacted from traces and responses.
 - **Deleting** an environment deletes its secrets. Past runs keep their
-  history. The demo environment is recreated when the app next starts, and
-  its baseUrl always points at the built-in demo API.
+  history. While the demo environment exists, its baseUrl is kept pointing
+  at the built-in demo API.
+
+## AI agents
+
+Switch to **AI agents** to let an agent such as Claude Code connect over MCP,
+and to see what agents have done since the app opened. Access is off until you
+turn it on, and agents can run workflows only in environments you tick. When
+an agent saves a workflow, a notice offers to show it; it never replaces what
+is on screen. See the [AI agents guide](ai-agents.md).
+
+## Where things are stored
+
+Everything is in Electron's user data folder. Set NEO_USER_DATA to use a
+different folder, for example for a clean profile.
+
+- **projects.json** lists the projects.
+- **projects/** has a folder for each, with its workspace.db and secrets.json.
+- **agents.json** holds agent access, its key and where agents may run things.
+
+The project from before there were projects stays where it was, directly in the
+user data folder.
 
 ## How it is put together
 
-| Part     | Runs in                  | Does                                                               |
-| -------- | ------------------------ | ------------------------------------------------------------------ |
-| main     | Electron main process    | Opens the workspace, service, secret store and demo API; IPC.      |
-| preload  | Sandboxed preload script | Exposes window.neo: one invoke call and an event subscription.     |
-| renderer | Browser page (React)     | The board, run controls, inspector, requests and environments.     |
-| shared   | Both (pure TypeScript)   | IPC contract, layout, run state, editing operations and summaries. |
+| Part     | Runs in                  | Does                                                                              |
+| -------- | ------------------------ | --------------------------------------------------------------------------------- |
+| main     | Electron main process    | Opens projects with their services and secrets, the demo API and MCP server; IPC. |
+| preload  | Sandboxed preload script | Exposes window.neo: one invoke call and an event subscription.                    |
+| renderer | Browser page (React)     | The board, side panel, requests and environments.                                 |
+| shared   | Both (pure TypeScript)   | IPC contract, layout, run state, editing operations and summaries.                |
 
 The renderer cannot use Node or Electron APIs. It sends a method name and
 arguments over a single channel; the main process accepts only the listed
@@ -145,21 +180,22 @@ events, are forwarded to the window as they happen.
 
 ## Testing
 
-Board layout, run state, display summaries, editing operations, undo, issue
-placement, request and environment editing helpers and the secret store
-are covered by Jest (test/). The Playwright tests in e2e/
-launch the built app with a temporary profile. They run the example and check
-node states, the loop count, the skipped failure branch and the trace, then
-restart the app to check that the run is still in History. They also build a
-workflow from scratch, connect steps by dragging, save and run it, and check
-the unsaved-changes prompt. Another creates a request, sends the draft to the
-demo API's echo endpoint to check what was sent, saves it, opens a request
-from the board and checks that requests in use can't be deleted. The last
-creates an environment and a secret, sends a request that uses them and
-checks that the secret never reaches the page and goes with its environment.
-Another exports the example, changes the file and imports it, checking the
-preview, the secret warning and the overwrite confirmation, and that a file
-that isn't JSON is refused.
+The logic that does not need a window is covered by Jest (test/): layout, run
+state, editing, choosing fields, results, projects, the secret store and agent
+access. The Playwright tests in e2e/ launch the built app with a temporary
+profile and cover, among others:
+
+- running the example, reading a step's result and finding the run in the
+  history after a restart;
+- building a workflow from saved requests by choosing only, and by dragging
+  connections;
+- moving, widening and tidying steps;
+- requests, environments and secrets, checking that a secret never reaches the
+  page;
+- import and export;
+- a real MCP client saving a workflow, and running it only once allowed;
+- keeping projects apart.
+
 Screenshots are written to test-results/desktop-e2e.
 
 ```sh

@@ -2,7 +2,7 @@
 
 ## 2026-11-14: first workflow-core milestone
 
-- **Project and licence:** Project Neo is the working name. James Cooks selected MIT.
+- **Project and licence:** Project Neo was the working name, confirmed as the name on 2026-12-12. James Cooks selected MIT.
 - **Runtime:** Node.js 24 and npm workspaces, with exact direct dependency versions and a committed lockfile. Node 24 is also the CI target.
 - **Package boundary:** Start with one private package, workflow-core. Add adapters when there is working behaviour to put in them.
 - **TypeScript:** Strict checking, including unchecked-index and exact-optional-property checks. Use the current stable TypeScript 7 release resolved during setup.
@@ -30,9 +30,8 @@ normal user cache.
 
 ## Still open
 
-Electron packaging targets, MCP process bridge, final branding and release
-policy remain open. Environment and secret management in the app, packaged
-installers and MCP integration are not implemented yet.
+Electron packaging targets and release policy remain open. Packaged
+installers are not implemented yet.
 
 ## 2026-11-14: headless execution and fixture
 
@@ -228,7 +227,8 @@ installers and MCP integration are not implemented yet.
   page never holds their values after sending them.
 - **References:** The editor lists which requests and workflows use each
   value and secret, from value specs outside literals and from workflows'
-  environmentRequirements, and offers names that are used but not set.- **Board handles:** Edit mode resizes and moves handles with CSS while
+  environmentRequirements, and offers names that are used but not set.
+- **Board handles:** Edit mode resizes and moves handles with CSS while
   steps keep their size, and React Flow measures handles only on resize. On
   slow machines a new connection could be left unmeasured and not drawn, so
   steps now ask React Flow to measure again when editing, direction or ports
@@ -257,3 +257,97 @@ installers and MCP integration are not implemented yet.
   file and renamed. Temporary files, for exports and the secrets file, get a
   new random name and are created exclusively, so a file that happens to sit
   beside the destination is never overwritten, and are removed on failure.
+
+## 2026-12-13: MCP for AI agents
+
+- **Purpose:** An agent that has built an API can show how it expects the
+  endpoints to fit together, as a workflow the user sees and can run.
+- **Inside the app:** The MCP server is a package, mcp-server, that the
+  desktop app runs in its main process over the shared application service.
+  The service must be the only writer to the database, and agents' changes
+  and runs then appear live. The cost is that the app has to be open.
+- **Transport:** Streamable HTTP on 127.0.0.1 rather than stdio, which would
+  need a separate bridge program to reach the running app. Clients that only
+  support stdio would need a bridge, which can be added later. The port, 4320,
+  is fixed so a saved connection survives restarts.
+- **SDK:** Version 2 of the official TypeScript SDK (server 2.5, node 2.1).
+  It is the stable line, supports CommonJS and answers clients using earlier
+  protocol versions from the same tools.
+- **Access:** Off by default. Any local program or web page can reach a
+  loopback port, so each request needs a random key, and requests with a
+  non-local Host or Origin are refused. The key is kept in agents.json,
+  readable only by the user where the system supports file modes. It is not
+  encrypted, since agents keep their own copy in plain text. The page never
+  receives it; the main process puts it on the clipboard.
+- **Running is separate:** Saving a workflow sends nothing. Running one sends
+  real requests with real secrets, so it needs a second permission, given for
+  one environment at a time and off by default. It is checked on every call,
+  and the tool is always listed so that an agent is told why it was refused.
+  Permission is removed with its environment, so one created later with the
+  same ID does not inherit it.
+- **Secrets:** Agents see the names of secrets and environment values, not
+  their values, and run history is redacted before it is stored. Two limits
+  remain and are documented: text typed into a request can be read, and an
+  agent allowed to run workflows could send a secret wherever its request
+  points.
+- **Whole workflows:** Agents read, check and save complete bundles rather
+  than making small edits. Saving is one transaction, reuses the import rules
+  and only accepts workflows that could run. Replacing needs both an explicit
+  flag and the current revision. There are no tools to delete anything or to
+  change environments.
+
+Changes after an agent first used it and reported back:
+
+- **Checking is not failing:** check_flow always returns valid and issues. An
+  invalid workflow is an answer, not a tool error; save_flow still fails.
+- **Notes:** Workflows and steps have an optional note, so the author can say
+  why a step is there. It is part of the contract rather than the board's own
+  data, so it survives export and import.
+- **Who started a run:** Runs record whether the user or an agent started
+  them. Runs from before this are left unknown rather than guessed.
+- **Body previews:** A redacted JSON body used to hide its preview although the
+  same JSON was shown, redacted, beside it. The preview is now made from that
+  redacted JSON. Raw bytes and text that is not JSON stay hidden, since a
+  secret there could be in a form that is not recognised.
+- **Missing values stay errors:** Comparing a missing value ends the run rather
+  than counting as false, which could hide a misspelt path. The guide for agents
+  now says so and shows how to check with exists first.
+- **Key lifetime:** The key does not expire. It only works on this computer,
+  and an expiring one would disconnect agents for no visible reason. The screen
+  says this beside **Replace key**.
+
+## 2026-12-13: projects and a direct board
+
+Using the app showed that things were hard to find and the board was awkward to
+work with. The aim is that someone new can use it without a guide.
+
+- **Projects:** Workflows and environments of every API used to share one list.
+  Now each project has its own, along with its requests, secrets and history.
+  Each project is a separate folder and database rather than a column in a
+  shared one, so the service and its rules did not change, IDs cannot clash and
+  deleting a project removes its files. The cost is that nothing can be shared
+  between projects except by exporting it.
+- **Existing data:** The original database stays where it was and becomes a
+  project called My project. Nothing is moved, so there is nothing to undo if
+  something goes wrong.
+- **Agents and projects:** Tools take a project ID rather than following what
+  is on screen, which can change while an agent works. get_workspace became
+  list_projects and get_project. Permission to run is kept for each project and
+  environment, since every project may have one called Local.
+- **No edit mode:** The board could be read or edited, never both, and looked
+  locked to anyone who had not found Edit. A draft now begins with the first
+  change. Runs still use the saved revision, so the button says Save and run.
+- **Moving steps:** This reverses the earlier rule that layout is always
+  automatic. Arrangements are stored apart from the workflow, so moving a step
+  makes no revision and cannot conflict with an agent's edit. Workflows nobody
+  has arranged, including those agents write, are still laid out automatically.
+- **Connections around steps:** A connection whose way is blocked is drawn
+  round what is there, so it cannot seem to come from a step it only passes
+  behind.
+- **Results on the step:** The separate event list and trace were accurate but
+  hard to relate to the board. Selecting a step shows what it sent and received.
+- **Choosing instead of writing JSON:** Values and checks are chosen from
+  earlier steps, using the fields of the last finished run. Nothing is guessed
+  from a schema, so before a first run a field's name has to be typed. JSON
+  remains for what the choices cannot express. Which environment values a
+  workflow needs is now worked out from its steps.

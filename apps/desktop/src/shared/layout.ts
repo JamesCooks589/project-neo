@@ -1,7 +1,42 @@
+import type { Arrangement } from '@project-neo/app-service';
 import type { WorkflowGraph, WorkflowNode } from '@project-neo/workflow-core';
+import { nodeTitle } from './describe';
 
 export const nodeSize = { width: 220, height: 76 } as const;
 export const spacing = { columnGap: 72, rowGap: 36, padding: 24, header: 52 };
+/** Room for a note: two lines on a step, one across the top of a repeat. */
+export const noteHeight = { step: 44, repeat: 20 } as const;
+
+/** How far a step can be narrowed or widened by hand. */
+export const widthLimits = { min: 160, max: 720 } as const;
+const titleLineHeight = 20;
+export const maxTitleLines = 4;
+
+/**
+ * How many lines a step's title needs. Characters are counted at a generous
+ * width, so the room left is never too little for the text as drawn.
+ */
+export function titleLines(title: string, width: number): number {
+  const room = Math.max(1, Math.floor((width - 28) / 8.2));
+  let lines = 1;
+  let used = 0;
+  for (const word of title.split(/\s+/)) {
+    if (used > 0 && used + 1 + word.length > room) {
+      lines++;
+      used = 0;
+    }
+    used += (used > 0 ? 1 : 0) + word.length;
+    // A single long word, such as an ID, is broken across lines.
+    while (used > room) {
+      lines++;
+      used -= room;
+    }
+  }
+  return Math.min(lines, maxTitleLines);
+}
+
+const headerHeight = (node: WorkflowNode) =>
+  spacing.header + (node.note === undefined ? 0 : noteHeight.repeat);
 
 export type FlowDirection = 'down' | 'right';
 
@@ -29,6 +64,9 @@ export interface LaidOutEdge {
 export interface BoardLayout {
   nodes: LaidOutNode[];
   edges: LaidOutEdge[];
+  /** The top left corner of everything, once steps have been moved. */
+  x: number;
+  y: number;
   width: number;
   height: number;
 }
@@ -85,9 +123,58 @@ function ranks(graph: WorkflowGraph): Map<string, number> {
   return rank;
 }
 
+/** The smallest rectangle around some nodes. */
+function bounds(nodes: LaidOutNode[]) {
+  if (nodes.length === 0) return { x: 0, y: 0, width: 0, height: 0 };
+  const x = Math.min(...nodes.map((node) => node.x));
+  const y = Math.min(...nodes.map((node) => node.y));
+  return {
+    x,
+    y,
+    width: Math.max(...nodes.map((node) => node.x + node.width)) - x,
+    height: Math.max(...nodes.map((node) => node.y + node.height)) - y,
+  };
+}
+
+/**
+ * Moves one graph's nodes to where they were put. A node that was not there
+ * at the time goes below the step leading to it, clear of the others.
+ */
+function place(nodes: LaidOutNode[], graph: WorkflowGraph, put: Arrangement) {
+  const placed: LaidOutNode[] = [];
+  for (const node of nodes) {
+    const at = Object.hasOwn(put, node.id) ? put[node.id] : undefined;
+    if (at === undefined) continue;
+    node.x = at.x;
+    node.y = at.y;
+    placed.push(node);
+  }
+  for (const node of nodes) {
+    if (placed.includes(node)) continue;
+    const before = placed.find((item) =>
+      graph.edges.some((edge) => edge.from === item.id && edge.to === node.id),
+    );
+    const around = bounds(placed);
+    node.x = before?.x ?? around.x;
+    node.y =
+      before === undefined
+        ? around.y + around.height + spacing.rowGap
+        : before.y + before.height + spacing.rowGap;
+    const overlaps = (item: LaidOutNode) =>
+      node.x < item.x + item.width + spacing.rowGap / 2 &&
+      item.x < node.x + node.width + spacing.rowGap / 2 &&
+      node.y < item.y + item.height &&
+      item.y < node.y + node.height;
+    for (let hit = placed.find(overlaps); hit; hit = placed.find(overlaps))
+      node.x = hit.x + hit.width + spacing.rowGap;
+    placed.push(node);
+  }
+}
+
 function layoutGraph(
   graph: WorkflowGraph,
   direction: FlowDirection,
+  put: Arrangement | undefined,
   parentId?: string,
 ): BoardLayout {
   const nodes: LaidOutNode[] = [];
@@ -102,12 +189,29 @@ function layoutGraph(
   const inner: FlowDirection = direction === 'down' ? 'right' : 'down';
   const bodies = new Map<string, BoardLayout>();
   const size = (node: WorkflowNode) => {
-    if (node.type !== 'repeat') return nodeSize;
-    const body = layoutGraph(node.body, inner, node.id);
+    const wanted =
+      put !== undefined && Object.hasOwn(put, node.id)
+        ? put[node.id]!.width
+        : undefined;
+    if (node.type !== 'repeat') {
+      const width = Math.min(
+        widthLimits.max,
+        Math.max(widthLimits.min, wanted ?? nodeSize.width),
+      );
+      return {
+        width,
+        height:
+          nodeSize.height +
+          (titleLines(nodeTitle(node), width) - 1) * titleLineHeight +
+          (node.note === undefined ? 0 : noteHeight.step),
+      };
+    }
+    const body = layoutGraph(node.body, inner, put, node.id);
     bodies.set(node.id, body);
+    // Grows to the right and down with its steps, and never hides one.
     return {
-      width: body.width + spacing.padding * 2,
-      height: body.height + spacing.header + spacing.padding,
+      width: Math.max(body.x + body.width + spacing.padding * 2, wanted ?? 0),
+      height: body.y + body.height + headerHeight(node) + spacing.padding,
     };
   };
 
@@ -156,7 +260,7 @@ function layoutGraph(
               ? {
                   ...child,
                   x: child.x + spacing.padding,
-                  y: child.y + spacing.header,
+                  y: child.y + headerHeight(item.node),
                 }
               : child,
           );
@@ -166,19 +270,252 @@ function layoutGraph(
     }
     position += depth + gapAlong;
   }
-  const length = Math.max(0, position - gapAlong);
-  return {
-    nodes,
-    edges,
-    width: down ? widest : length,
-    height: down ? length : widest,
-  };
+  const own = nodes.filter((node) => node.parentId === parentId);
+  if (put !== undefined && own.some((node) => Object.hasOwn(put, node.id)))
+    place(own, graph, put);
+  // Inside a repeat, the corner stays put and only the far sides move.
+  if (parentId !== undefined)
+    for (const node of own) {
+      node.x = Math.max(0, node.x);
+      node.y = Math.max(0, node.y);
+    }
+  return { nodes, edges, ...bounds(own) };
 }
 
 /**
  * Positions for a workflow's nodes. The main flow runs top to bottom; each
- * repeat body is nested in its group and runs left to right.
+ * repeat body is nested in its group and runs left to right. Steps someone
+ * has moved or widened stay as they left them.
  */
-export function layoutWorkflow(graph: WorkflowGraph): BoardLayout {
-  return layoutGraph(graph, 'down');
+export function layoutWorkflow(
+  graph: WorkflowGraph,
+  arrangement?: Arrangement,
+): BoardLayout {
+  return layoutGraph(graph, 'down', arrangement);
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** A smooth curve leaves and arrives along the flow; some points on it. */
+function curve(from: Point, to: Point, down: boolean): Point[] {
+  const reach = down ? (to.y - from.y) / 2 : (to.x - from.x) / 2;
+  const a = down
+    ? { x: from.x, y: from.y + reach }
+    : { x: from.x + reach, y: from.y };
+  const b = down ? { x: to.x, y: to.y - reach } : { x: to.x - reach, y: to.y };
+  return Array.from({ length: 23 }, (_item, index) => {
+    const t = (index + 1) / 24;
+    const u = 1 - t;
+    const mix = (p: 'x' | 'y') =>
+      u * u * u * from[p] +
+      3 * u * u * t * a[p] +
+      3 * u * t * t * b[p] +
+      t * t * t * to[p];
+    return { x: mix('x'), y: mix('y') };
+  });
+}
+
+/**
+ * Ways around for connections that would otherwise run behind other steps:
+ * out to the nearer side, past them, and back. Corner points by edge ID,
+ * leaving out the ends, which are wherever the handles are.
+ */
+export function detours(
+  layout: BoardLayout,
+  outputs: (node: WorkflowNode) => readonly string[],
+): Map<string, Point[]> {
+  const found = new Map<string, Point[]>();
+  const byId = new Map(layout.nodes.map((node) => [node.id, node]));
+  const used = { before: 0, after: 0 };
+  for (const edge of layout.edges) {
+    const source = byId.get(edge.source);
+    const target = byId.get(edge.target);
+    if (source === undefined || target === undefined) continue;
+    const down = source.direction === 'down';
+    const parent = byId.get(source.parentId ?? '') ?? { x: 0, y: 0 };
+    const ports = outputs(source.node);
+    const share = (ports.indexOf(edge.port) + 1) / (ports.length + 1);
+    const from = down
+      ? { x: source.x + source.width * share, y: source.y + source.height }
+      : { x: source.x + source.width, y: source.y + source.height * share };
+    const to = down
+      ? { x: target.x + target.width / 2, y: target.y }
+      : { x: target.x, y: target.y + target.height / 2 };
+    const gap = 20;
+    // Too close, or going backwards, where there is no room to turn.
+    if (down ? to.y - from.y < gap * 2 : to.x - from.x < gap * 2) continue;
+    const points = curve(from, to, down);
+    const others = layout.nodes.filter(
+      (node) =>
+        node.parentId === source.parentId && node !== source && node !== target,
+    );
+    const inTheWay = others.filter((node) =>
+      points.some(
+        (point) =>
+          point.x > node.x - 4 &&
+          point.x < node.x + node.width + 4 &&
+          point.y > node.y - 4 &&
+          point.y < node.y + node.height + 4,
+      ),
+    );
+    if (inTheWay.length === 0) continue;
+
+    // Everything the straight part passes has to be cleared, not only what
+    // the curve would have crossed.
+    const passed = others.filter((node) =>
+      down
+        ? node.y < to.y - gap && node.y + node.height > from.y + gap
+        : node.x < to.x - gap && node.x + node.width > from.x + gap,
+    );
+    const low = Math.min(...passed.map((node) => (down ? node.x : node.y)));
+    const high = Math.max(
+      ...passed.map((node) =>
+        down ? node.x + node.width : node.y + node.height,
+      ),
+    );
+    const start = down ? from.x : from.y;
+    const end = down ? to.x : to.y;
+    const before = Math.abs(start - low) + Math.abs(end - low);
+    const after = Math.abs(start - high) + Math.abs(end - high);
+    const side = before < after ? 'before' : 'after';
+    const lane =
+      side === 'before'
+        ? low - gap - used.before++ * 12
+        : high + gap + used.after++ * 12;
+    const corners = down
+      ? [
+          { x: from.x, y: from.y + gap },
+          { x: lane, y: from.y + gap },
+          { x: lane, y: to.y - gap },
+          { x: to.x, y: to.y - gap },
+        ]
+      : [
+          { x: from.x + gap, y: from.y },
+          { x: from.x + gap, y: lane },
+          { x: to.x - gap, y: lane },
+          { x: to.x - gap, y: to.y },
+        ];
+    found.set(
+      edge.id,
+      corners.map((point) => ({
+        x: point.x + parent.x,
+        y: point.y + parent.y,
+      })),
+    );
+  }
+  return found;
+}
+
+/** An SVG path through some points, with its corners rounded off. */
+export function roundedPath(points: Point[], radius = 10): string {
+  const [first, ...rest] = points;
+  if (first === undefined) return '';
+  let d = 'M' + first.x + ',' + first.y;
+  for (const [index, corner] of rest.entries()) {
+    const next = rest[index + 1];
+    if (next === undefined) {
+      d += ' L' + corner.x + ',' + corner.y;
+      continue;
+    }
+    const previous = points[index]!;
+    const toward = (other: Point) => {
+      const length = Math.hypot(other.x - corner.x, other.y - corner.y);
+      const part = length === 0 ? 0 : Math.min(radius, length / 2) / length;
+      return (
+        corner.x +
+        (other.x - corner.x) * part +
+        ',' +
+        (corner.y + (other.y - corner.y) * part)
+      );
+    };
+    d += ' L' + toward(previous);
+    d += ' Q' + corner.x + ',' + corner.y + ' ' + toward(next);
+  }
+  return d;
+}
+
+/** Every step as it is now laid out, to keep when one of them is moved. */
+export function arrangementOf(layout: BoardLayout): Arrangement {
+  const header = new Map(
+    layout.nodes.map((item) => [item.id, headerHeight(item.node)]),
+  );
+  return Object.fromEntries(
+    layout.nodes.map((item) => [
+      item.id,
+      item.parentId === undefined
+        ? { x: item.x, y: item.y, width: item.width }
+        : {
+            // Kept relative to the room inside the repeat.
+            x: item.x - spacing.padding,
+            y: item.y - header.get(item.parentId)!,
+            width: item.width,
+          },
+    ]),
+  );
+}
+
+/** Puts one step at a position on screen, within its repeat if it has one. */
+export function moveNode(
+  arrangement: Arrangement,
+  layout: BoardLayout,
+  id: string,
+  to: { x: number; y: number },
+): Arrangement {
+  const item = layout.nodes.find((node) => node.id === id);
+  const current = arrangement[id];
+  if (item === undefined || current === undefined) return arrangement;
+  const parent = layout.nodes.find((node) => node.id === item.parentId);
+  return {
+    ...arrangement,
+    [id]: {
+      ...current,
+      x: parent === undefined ? to.x : Math.max(0, to.x - spacing.padding),
+      y:
+        parent === undefined
+          ? to.y
+          : Math.max(0, to.y - headerHeight(parent.node)),
+    },
+  };
+}
+
+/**
+ * Keeps a step where it was dropped on the board, though it is not laid out
+ * yet: every other step keeps its place, and it goes into its repeat if it
+ * has one.
+ */
+export function dropNode(
+  layout: BoardLayout,
+  id: string,
+  parentId: string | undefined,
+  at: { x: number; y: number },
+): Arrangement {
+  const parent = layout.nodes.find((node) => node.id === parentId);
+  return {
+    ...arrangementOf(layout),
+    [id]: {
+      width: nodeSize.width,
+      x:
+        parent === undefined
+          ? at.x
+          : Math.max(0, at.x - parent.x - spacing.padding),
+      y:
+        parent === undefined
+          ? at.y
+          : Math.max(0, at.y - parent.y - headerHeight(parent.node)),
+    },
+  };
+}
+
+export function resizeNode(
+  arrangement: Arrangement,
+  id: string,
+  width: number,
+): Arrangement {
+  const current = arrangement[id];
+  return current === undefined
+    ? arrangement
+    : { ...arrangement, [id]: { ...current, width: Math.round(width) } };
 }

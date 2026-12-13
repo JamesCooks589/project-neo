@@ -470,6 +470,63 @@ describe('headless interpreter', () => {
     });
   });
 
+  test('previews a JSON body as its redacted value, but hides other bodies', async () => {
+    const token = 'private-token-123456';
+    const base = scripted();
+    const preview = async (
+      json: JsonValue,
+      change: (body: Record<string, unknown>) => void = () => {},
+    ) => {
+      const bundle = bundleWithMode('success');
+      bundle.requests[0]!.auth = {
+        kind: 'bearer',
+        token: { kind: 'secret', name: 'apiToken' },
+      };
+      const report = await runWorkflow(bundle, {
+        http: {
+          async execute(request, signal) {
+            if (request.method !== 'POST')
+              return base.http.execute(request, signal);
+            const result = response(json, 202);
+            change(result.body as unknown as Record<string, unknown>);
+            return result;
+          },
+        },
+        resolveSecret: async () => token,
+        environment: { baseUrl: 'http://fixture.test' },
+      });
+      expect(JSON.stringify(report)).not.toContain(token);
+      expect(JSON.stringify(report)).not.toContain('private-');
+      const output = report.invocations[0]!.output as {
+        response: { json: JsonValue; body: { preview: string } };
+      };
+      return output.response;
+    };
+
+    const echoed = await preview({ jobId: 'job_123', echo: token });
+    expect(JSON.parse(echoed.body.preview)).toEqual(echoed.json);
+    expect(echoed.json).toEqual({ jobId: 'job_123', echo: '[REDACTED]' });
+
+    // A cut that falls inside a secret must not leave part of it behind.
+    const cut = await preview({ jobId: 'job_123', echo: token }, (body) => {
+      body['preview'] = String(body['preview']).slice(0, 36);
+      body['previewTruncated'] = true;
+    });
+    expect(cut.body.preview).toBe('{"jobId":"job_123","echo":"[REDACTED');
+
+    const text = await preview({ jobId: 'job_123' }, (body) => {
+      body['jsonParse'] = 'not-json';
+    });
+    expect(text.body.preview).toBe('[REDACTED]');
+
+    // Data from an API that only looks like a recorded body.
+    const lookalike = { encoding: 'base64', data: 'bm90', jsonParse: 'parsed' };
+    const odd = await preview({ jobId: 'job_123', lookalike });
+    expect(odd.json).toMatchObject({
+      lookalike: { data: '[REDACTED]', preview: '[REDACTED]' },
+    });
+  });
+
   test('listener failures are diagnostics and do not change execution outcome', async () => {
     const { http } = scripted();
     const report = await runWorkflow(bundleWithMode('success'), {

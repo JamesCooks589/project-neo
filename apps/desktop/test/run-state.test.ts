@@ -4,6 +4,7 @@ import { edgeId } from '../src/shared/layout';
 import {
   applyEvent,
   emptyRunView,
+  stepRuns,
   viewFromRecord,
 } from '../src/shared/run-state';
 import { report } from './helpers';
@@ -22,6 +23,56 @@ function event(type: string, extra: Partial<RunEvent> = {}): RunEvent {
 }
 
 describe('run view', () => {
+  test('lists every time a step ran, in order', () => {
+    sequence = 0;
+    const at = (time: string) => '2026-11-30T00:00:0' + time + '.000Z';
+    const step = (
+      nodeId: string,
+      invocationId: string,
+      iteration?: number,
+    ) => ({
+      nodeId,
+      invocationId,
+      ...(iteration === undefined ? {} : { iteration }),
+    });
+    let view = emptyRunView('run_1');
+    for (const item of [
+      event('node.started', { ...step('loop', '1'), timestamp: at('0') }),
+      event('node.started', { ...step('poll', '2', 1), timestamp: at('1') }),
+      event('node.completed', {
+        ...step('poll', '2', 1),
+        timestamp: at('2'),
+        payload: { port: 'response' },
+      }),
+      event('node.started', { ...step('poll', '3', 2), timestamp: at('3') }),
+    ])
+      view = applyEvent(view, item);
+    expect(stepRuns(view)).toEqual([
+      {
+        invocationId: '1',
+        nodeId: 'loop',
+        status: 'running',
+        startedAt: at('0'),
+      },
+      {
+        invocationId: '2',
+        nodeId: 'poll',
+        iteration: 1,
+        status: 'completed',
+        startedAt: at('1'),
+        finishedAt: at('2'),
+        port: 'response',
+      },
+      {
+        invocationId: '3',
+        nodeId: 'poll',
+        iteration: 2,
+        status: 'running',
+        startedAt: at('3'),
+      },
+    ]);
+  });
+
   test('tracks node status, repeat counts, iterations and taken edges', () => {
     sequence = 0;
     const events = [

@@ -317,6 +317,11 @@
           "type": "string",
           "minLength": 1
         },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
         "inputs": {
           "default": {},
           "type": "object",
@@ -698,6 +703,11 @@
               "type": "string",
               "minLength": 1
             },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
             "type": {
               "type": "string",
               "const": "request"
@@ -751,6 +761,11 @@
               "type": "string",
               "minLength": 1
             },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
             "type": {
               "type": "string",
               "const": "condition"
@@ -779,6 +794,11 @@
               "type": "string",
               "minLength": 1
             },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
             "type": {
               "type": "string",
               "const": "assert"
@@ -806,6 +826,11 @@
             "name": {
               "type": "string",
               "minLength": 1
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
             },
             "type": {
               "type": "string",
@@ -902,6 +927,11 @@
               "type": "string",
               "minLength": 1
             },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
             "type": {
               "type": "string",
               "const": "end"
@@ -936,6 +966,11 @@
             "name": {
               "type": "string",
               "minLength": 1
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
             },
             "type": {
               "type": "string",

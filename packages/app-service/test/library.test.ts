@@ -32,6 +32,38 @@ describe('saved definitions', () => {
     ]);
   });
 
+  test('keeps where steps were put without changing the workflow', async () => {
+    const { service, events } = await withExample();
+    const [workflow] = await service.workflows.list();
+    const { id } = workflow!;
+    // A repeat with many steps in it is very wide.
+    const arrangement = { create_job: { x: -20, y: 5.5, width: 5000 } };
+    await service.workflows.arrange(id, arrangement);
+    expect(await service.workflows.arrangements()).toEqual({
+      [id]: arrangement,
+    });
+    expect(await service.workflows.get(id)).toEqual(workflow);
+    expect(events).toEqual([]);
+
+    expect(
+      (
+        await serviceError(
+          service.workflows.arrange(id, { create_job: { x: 'left' } }),
+        )
+      ).code,
+    ).toBe('INVALID_DEFINITION');
+    expect(
+      (await serviceError(service.workflows.arrange('wf_gone', arrangement)))
+        .code,
+    ).toBe('NOT_FOUND');
+
+    await service.workflows.arrange(id);
+    expect(await service.workflows.arrangements()).toEqual({});
+    await service.workflows.arrange(id, arrangement);
+    await service.workflows.delete(id, workflow!.revision);
+    expect(await service.workflows.arrangements()).toEqual({});
+  });
+
   test('rejects duplicates, unknown IDs and structurally invalid input', async () => {
     const { service } = await open();
     await service.requests.create(request);
@@ -267,6 +299,25 @@ describe('bundle import and export', () => {
       name: 'Renamed workflow',
       revision: 2,
     });
+  });
+
+  test('can refuse to replace a revision the bundle has not seen', async () => {
+    const { service } = await withExample();
+    const options = { replace: true, checkRevisions: true };
+    const changed = fastExample();
+    changed.workflow.name = 'First change';
+    expect(
+      (await service.importBundle(changed, options)).workflow,
+    ).toMatchObject({ name: 'First change', revision: 2 });
+
+    // Still revision 1, so it was made without seeing the first change.
+    changed.workflow.name = 'Second change';
+    const stale = await serviceError(service.importBundle(changed, options));
+    expect(stale.code).toBe('REVISION_CONFLICT');
+    expect(stale.details).toEqual({ ids: ['wf_job_polling'] });
+    expect((await service.workflows.get('wf_job_polling')).name).toBe(
+      'First change',
+    );
   });
 
   test('previews an import without writing anything', async () => {

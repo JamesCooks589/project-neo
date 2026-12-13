@@ -44,6 +44,27 @@ export class Redactor {
     return result;
   }
 
+  /**
+   * A body parsed as JSON is also stored as a value, redacted field by field,
+   * so its preview shows the same. Other text could hold a credential in a
+   * form that is not recognised, so none of it is shown.
+   */
+  private preview(body: { [key: string]: JsonValue }, text: string) {
+    if (body.jsonParse !== 'parsed') return marker;
+    let parsed: JsonValue;
+    try {
+      parsed = JSON.parse(text) as JsonValue;
+    } catch {
+      // An API can return data that only looks like a recorded body.
+      return marker;
+    }
+    const shown = JSON.stringify(this.copy(parsed));
+    // Cut after redacting, so a cut cannot leave part of a secret behind.
+    return body.previewTruncated === true && typeof body.preview === 'string'
+      ? shown.slice(0, body.preview.length)
+      : shown;
+  }
+
   copy(value: JsonValue): JsonValue {
     if (typeof value === 'string') return this.text(value);
     if (value === null || typeof value !== 'object') return value;
@@ -56,7 +77,12 @@ export class Redactor {
           text,
         );
       if (sensitive) {
-        return { ...value, data: marker, preview: marker, redacted: true };
+        return {
+          ...value,
+          data: marker,
+          preview: this.preview(value, text),
+          redacted: true,
+        };
       }
     }
     const result: Record<string, JsonValue> = Object.create(null) as Record<

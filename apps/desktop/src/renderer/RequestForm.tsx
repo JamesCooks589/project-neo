@@ -237,8 +237,8 @@ function Inputs({
     <fieldset className="table-field" data-testid="inputs">
       <legend>Inputs</legend>
       <p className="muted">
-        Values a workflow step binds, used as Input values and as {'{name}'} in
-        the path.
+        Values each workflow step gives this request. Use them below as Input,
+        or as {'{name}'} in the path.
       </p>
       {entries.map(([name, declaration], index) => (
         <div key={index} className="input-row">

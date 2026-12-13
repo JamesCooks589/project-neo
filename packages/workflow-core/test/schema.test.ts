@@ -27,6 +27,21 @@ describe('draft workflow contract', () => {
     ).toEqual({});
   });
 
+  test('keeps notes on the workflow and any step, within a limit', () => {
+    const input = example();
+    input.workflow.note = 'Shows how jobs work.';
+    node(input.workflow, 'wait_for_job', 'repeat').note = 'Jobs take a while.';
+    const result = validateWorkflowBundle(input);
+    if (!result.ok) throw new Error('Notes were refused.');
+    expect(result.value.workflow.note).toBe('Shows how jobs work.');
+    expect(node(result.value.workflow, 'wait_for_job', 'repeat').note).toBe(
+      'Jobs take a while.',
+    );
+
+    input.workflow.note = 'x'.repeat(501);
+    expect(validateWorkflowBundle(input).ok).toBe(false);
+  });
+
   test.each([
     ['unsupported bundle version', { ...example(), bundleVersion: 2 }],
     [

@@ -1,0 +1,210 @@
+import { useEffect, useState } from 'react';
+import type { Environment } from '@project-neo/app-service';
+import type { AgentSetup, AgentStatus, Project } from '../shared/api';
+import { describeActivity } from '../shared/agents';
+import { appApi, onAppEvent, useApi } from './api';
+
+function message(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Lets AI agents connect over MCP, and shows what they have done. */
+export function AgentsView({
+  hidden,
+  project,
+  environments,
+}: {
+  hidden: boolean;
+  project: Project;
+  environments: Environment[];
+}) {
+  const api = useApi();
+  const [status, setStatus] = useState<AgentStatus>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [copied, setCopied] = useState<AgentSetup>();
+
+  useEffect(() => {
+    appApi
+      .getAgentStatus()
+      .then(setStatus)
+      .catch((failure: unknown) => setError(message(failure)));
+    return onAppEvent((event) => {
+      if (event.type === 'agent.status') setStatus(event.status);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (copied === undefined) return;
+    const timer = setTimeout(() => setCopied(undefined), 2500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  async function act(work: () => Promise<AgentStatus | void>) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const next = await work();
+      if (next !== undefined) setStatus(next);
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const copy = (kind: AgentSetup) =>
+    act(async () => {
+      await appApi.copyAgentSetup(kind);
+      setCopied(kind);
+    });
+
+  const problem = error ?? status?.problem;
+  return (
+    <div className="view agents" hidden={hidden} data-testid="agents">
+      <div className="agents-page">
+        <h2>AI agents</h2>
+        <p>
+          Let an AI agent, such as Claude Code, show you how it expects your
+          API’s endpoints to fit together. It writes a workflow, and you see it
+          on the board.
+        </p>
+
+        {problem === undefined ? null : (
+          <div className="notice error" role="alert">
+            {problem}
+          </div>
+        )}
+
+        {status === undefined ? null : (
+          <>
+            <label className="agents-choice">
+              <input
+                type="checkbox"
+                checked={status.enabled}
+                disabled={busy}
+                onChange={(event) => {
+                  const enabled = event.target.checked;
+                  void act(() => appApi.setAgentAccess(enabled));
+                }}
+              />
+              <span>
+                <strong>Let agents connect</strong>
+                <small>
+                  In every project, they can read your workflows, saved requests
+                  and run history, and add or change workflows and requests.
+                  They see the names of environment values and secrets, never
+                  what they are set to. Anything typed into a request as text
+                  can be read, so keep passwords and keys in secrets.
+                </small>
+              </span>
+            </label>
+            <fieldset className="agents-runs" disabled={!status.enabled}>
+              <legend>Let agents run workflows in {project.name}</legend>
+              <small id="agents-runs-hint">
+                Running a workflow sends real requests, using the environment’s
+                values and secrets, so only tick ones that are safe to change.
+                Anywhere else, you press Run yourself; look over what a workflow
+                sends first.
+              </small>
+              {environments.length === 0 ? (
+                <p className="muted">There are no environments yet.</p>
+              ) : (
+                environments.map((item) => (
+                  <label key={item.id} className="agents-choice">
+                    <input
+                      type="checkbox"
+                      aria-describedby="agents-runs-hint"
+                      checked={
+                        status.runsIn[project.id]?.includes(item.id) === true
+                      }
+                      disabled={busy}
+                      onChange={(event) => {
+                        const allowed = event.target.checked;
+                        void act(() => api.setAgentRuns(item.id, allowed));
+                      }}
+                    />
+                    <span>{item.name}</span>
+                  </label>
+                ))
+              )}
+            </fieldset>
+
+            {status.url === undefined ? null : (
+              <section aria-label="Connect an agent">
+                <h3>Connect an agent</h3>
+                <p>
+                  Project Neo is listening at <code>{status.url}</code>, on this
+                  computer only, while the app is open.
+                </p>
+                <div className="agents-actions">
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy}
+                    onClick={() => void copy('claude-code')}
+                  >
+                    {copied === 'claude-code'
+                      ? 'Copied'
+                      : 'Copy Claude Code command'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void copy('json')}
+                  >
+                    {copied === 'json' ? 'Copied' : 'Copy settings as JSON'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    title="Agents using the old key stop working until you connect them again"
+                    onClick={() => void act(() => appApi.resetAgentKey())}
+                  >
+                    Replace key
+                  </button>
+                </div>
+                <p className="muted">
+                  Run the command in a terminal, or use the JSON for another MCP
+                  client that supports HTTP. Both contain a private key, so
+                  don’t share them.
+                </p>
+                <p className="muted">
+                  The key works until you replace it, so agents stay connected
+                  after you restart the app. If someone else may have seen it,
+                  replace it, then connect your agents again.
+                </p>
+              </section>
+            )}
+
+            <section aria-label="Recent activity">
+              <h3>Recent activity</h3>
+              {status.activity.length === 0 ? (
+                <p className="muted">Nothing since the app opened.</p>
+              ) : (
+                <ol className="agents-activity">
+                  {status.activity.map((item, index) => (
+                    <li
+                      key={status.activity.length - index}
+                      className={item.ok ? undefined : 'failed'}
+                    >
+                      <time dateTime={item.at}>
+                        {new Date(item.at).toLocaleTimeString()}
+                      </time>
+                      <span>
+                        {describeActivity(item)}
+                        {item.problem === undefined ? null : (
+                          <small>{item.problem}</small>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

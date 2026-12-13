@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/JamesCooks589/project-neo/actions/workflows/ci.yml/badge.svg)](https://github.com/JamesCooks589/project-neo/actions/workflows/ci.yml)
 
-A personal, open-source desktop project for creating, running, and inspecting visual API workflows. Project Neo is a working name.
+A personal, open-source desktop project for creating, running, and inspecting visual API workflows.
 
 ## The idea
 
@@ -12,7 +12,7 @@ People and external AI assistants will work with the same workflow model. A loca
 
 This project is intended for learning, personal use, and as a portfolio piece.
 
-![The desktop app after running the example workflow: the board shows each step completed, the poll loop ran three times, and the side panel lists the run's events.](docs/images/desktop-run.png)
+![The desktop app after running the example workflow: the board shows each step done, the repeat finished in its third round, and the side panel lists each step with how long it took.](docs/images/desktop-run.png)
 
 ## Planned technology
 
@@ -23,7 +23,7 @@ This project is intended for learning, personal use, and as a portfolio piece.
 - SQLite, through Node's built-in node:sqlite module, and Drizzle for local
   persistence (see [why node:sqlite](#why-nodesqlite)).
 - CodeMirror for request and response editing.
-- MCP for external AI access to workflows and execution evidence.
+- MCP, so AI agents can show you workflows and read what runs did.
 
 ### Why node:sqlite
 
@@ -74,10 +74,13 @@ Working now:
 - Durable SQLite storage with committed Drizzle migrations, plus an in-memory
   store for tests.
 - A desktop app (Electron, React and React Flow) that shows a workflow on a
-  board, runs it, animates progress live and keeps a browsable run history
-  with a per-invocation trace.
-- Workflow editing on the board: create workflows, add, connect and configure
-  steps, with live validation on each step, undo and revision-checked saves.
+  board, runs it and shows progress live. Click a step to see the request it
+  sent and the response it got. Earlier runs stay in the history.
+- Projects, usually one per API, each with its own workflows, requests,
+  environments, secrets and history.
+- Editing directly on the board: add steps where you want them, connect, move
+  and widen them, and choose values from real responses instead of writing
+  JSON. Steps are checked as you go, with undo and revision-checked saves.
 - A saved request library in the app: edit method, URL, inputs, query,
   headers, body and authentication (with CodeMirror for JSON), check each
   change live and send a draft to see the real response before saving.
@@ -86,10 +89,13 @@ Working now:
 - Import and export of workflows as files, with a preview of what an import
   changes and a list of the secrets it needs and where they are used, since
   files never contain secret values.
+- MCP access for AI agents, off by default: an agent such as Claude Code can
+  write a workflow that appears on the board, and can run one only in
+  environments you allow. See [AI agents](docs/ai-agents.md).
 - Jest unit and real HTTP integration tests, and Playwright tests of the
   desktop app.
 
-Packaged installers and the MCP adapter are not implemented yet.
+Packaged installers are not implemented yet.
 
 ## Try it
 
@@ -100,8 +106,8 @@ npm run desktop
 
 This opens the desktop app with the example workflow and a local demo API, so
 no third-party service or API key is needed. Press Run to watch it create a
-job, poll until it completes and check the result. The workspace is stored in
-your user data folder, so runs remain in History after a restart. See the
+job, poll until it completes and check the result. Projects are stored in your
+user data folder, so runs remain in History after a restart. See the
 [desktop app guide](docs/desktop-app.md).
 
 The same workflow also runs without a window:
@@ -158,7 +164,8 @@ Tests run against compiled JavaScript. Coverage is written to coverage/ and
 machine-readable test results to test-results/. Neither is committed.
 
 See the [workflow contract](docs/workflow-contract.md),
-[application service](docs/application-service.md) and
+[application service](docs/application-service.md),
+[AI agents guide](docs/ai-agents.md) and
 [implementation decisions](docs/decisions.md).
 
 GitHub Actions checks formatting, types, tests, coverage and schema export on

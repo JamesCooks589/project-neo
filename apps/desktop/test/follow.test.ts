@@ -2,6 +2,7 @@ import { describe, expect, test } from '@jest/globals';
 import type { RunSummary, ServiceEvent } from '@project-neo/app-service';
 import { createLatest, routeRunEvent } from '../src/shared/follow';
 
+const here = { workflowId: 'wf_a', environmentId: undefined };
 const run = (runId: string, workflowId = 'wf_a'): RunSummary => ({
   runId,
   workflowId,
@@ -55,25 +56,42 @@ describe('following runs', () => {
     // first event, not from React state that has not re-rendered yet.
     const instant = run('run_instant');
     let followed: string | undefined = 'run_previous';
-    const first = routeRunEvent(followed, 'wf_a', started(instant));
+    const first = routeRunEvent(followed, here, started(instant));
     followed = first.followedRunId;
     expect(first.effect).toEqual({ kind: 'show-live', run: instant });
-    const second = routeRunEvent(followed, 'wf_a', finished(instant));
+    const second = routeRunEvent(followed, here, finished(instant));
     expect(second.effect).toEqual({
       kind: 'load-record',
       runId: 'run_instant',
     });
   });
 
+  test('ignores runs in another environment', () => {
+    const elsewhere = { ...run('run_1'), environmentId: 'staging' };
+    expect(routeRunEvent(undefined, here, started(elsewhere))).toEqual({
+      followedRunId: undefined,
+    });
+    const staging = { workflowId: 'wf_a', environmentId: 'staging' };
+    expect(
+      routeRunEvent(undefined, staging, started(elsewhere)).followedRunId,
+    ).toBe('run_1');
+  });
+
   test('ignores runs of other workflows and finishes of runs not followed', () => {
     const other = run('run_other', 'wf_b');
-    expect(routeRunEvent('run_1', 'wf_a', started(other))).toEqual({
+    expect(routeRunEvent('run_1', here, started(other))).toEqual({
       followedRunId: 'run_1',
     });
-    expect(routeRunEvent('run_1', 'wf_a', finished(run('run_2')))).toEqual({
+    expect(routeRunEvent('run_1', here, finished(run('run_2')))).toEqual({
       followedRunId: 'run_1',
     });
-    expect(routeRunEvent(undefined, undefined, started(run('run_3')))).toEqual({
+    expect(
+      routeRunEvent(
+        undefined,
+        { workflowId: undefined, environmentId: undefined },
+        started(run('run_3')),
+      ),
+    ).toEqual({
       followedRunId: undefined,
     });
   });
@@ -86,7 +104,7 @@ describe('following runs', () => {
       change: 'updated',
       revision: 2,
     };
-    expect(routeRunEvent('run_1', 'wf_a', event)).toEqual({
+    expect(routeRunEvent('run_1', here, event)).toEqual({
       followedRunId: 'run_1',
     });
   });

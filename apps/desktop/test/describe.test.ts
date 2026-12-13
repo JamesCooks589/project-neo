@@ -5,20 +5,40 @@ import {
   describePayload,
   describePredicate,
   describeValue,
+  nodeTitle,
 } from '../src/shared/describe';
 import { example } from './helpers';
 
 describe('board descriptions', () => {
+  test('names steps by their name, or make their ID readable', () => {
+    expect(nodeTitle({ id: 'create_job', name: 'Make it' })).toBe('Make it');
+    expect(nodeTitle({ id: 'create_job' })).toBe('Create job');
+    expect(nodeTitle({ id: '_' })).toBe('_');
+    const named = (id: string) => (id === 'a' ? 'Create the order' : id);
+    expect(
+      describeValue({ kind: 'stepOutput', nodeId: 'a', path: '/b' }, named),
+    ).toBe('Create the order › b');
+  });
+
   test('summarizes every kind of value reference', () => {
     const specs: [ValueSpec, string][] = [
       [{ kind: 'literal', value: 'x'.repeat(40) }, '"' + 'x'.repeat(30) + '…'],
-      [{ kind: 'workflowInput', name: 'id' }, 'input.id'],
-      [{ kind: 'requestInput', name: 'id' }, 'request.id'],
-      [{ kind: 'environment', name: 'baseUrl' }, 'env.baseUrl'],
-      [{ kind: 'secret', name: 'token' }, 'secret.token'],
-      [{ kind: 'stepOutput', nodeId: 'a', path: '/b' }, 'a/b'],
-      [{ kind: 'loopContext', path: '/iteration' }, 'loop/iteration'],
-      [{ kind: 'bodyResult', path: '/ok' }, 'result/ok'],
+      [{ kind: 'workflowInput', name: 'id' }, 'input id'],
+      [{ kind: 'requestInput', name: 'id' }, 'input id'],
+      [{ kind: 'environment', name: 'baseUrl' }, 'environment baseUrl'],
+      [{ kind: 'secret', name: 'token' }, 'secret token'],
+      [{ kind: 'stepOutput', nodeId: 'a', path: '/b' }, 'A › b'],
+      [
+        {
+          kind: 'stepOutput',
+          nodeId: 'create_job',
+          path: '/response/json/ids/0',
+        },
+        'Create job › ids[0]',
+      ],
+      [{ kind: 'stepOutput', nodeId: 'a', path: '' }, 'A'],
+      [{ kind: 'loopContext', path: '/iteration' }, 'round number'],
+      [{ kind: 'bodyResult', path: '/ok' }, 'result › ok'],
       [{ kind: 'object', entries: {} }, '{…}'],
       [{ kind: 'array', items: [] }, '[…]'],
     ];
@@ -29,9 +49,11 @@ describe('board descriptions', () => {
     const a: ValueSpec = { kind: 'stepOutput', nodeId: 'a', path: '/s' };
     const one: ValueSpec = { kind: 'literal', value: 1 };
     expect(describePredicate({ op: 'gte', left: a, right: one })).toBe(
-      'a/s ≥ 1',
+      'A › s ≥ 1',
     );
-    expect(describePredicate({ op: 'exists', value: a })).toBe('a/s exists');
+    expect(describePredicate({ op: 'exists', value: a })).toBe(
+      'A › s is there',
+    );
     expect(
       describePredicate({
         op: 'or',
@@ -40,7 +62,7 @@ describe('board descriptions', () => {
           { op: 'contains', left: a, right: one },
         ],
       }),
-    ).toBe('not (a/s = 1) or a/s contains 1');
+    ).toBe('not (A › s = 1) or A › s includes 1');
   });
 
   test('describes each node type in the example and the rest', () => {
@@ -58,8 +80,10 @@ describe('board descriptions', () => {
       ]),
     );
     expect(lines['create_job']).toBe('POST /jobs');
-    expect(lines['job_accepted']).toBe('create_job/response/status = 202');
-    expect(lines['wait_for_job']).toMatch(/^Up to 5× · every 1000 ms · until /);
+    expect(lines['job_accepted']).toBe('Create job › status code = 202');
+    expect(lines['wait_for_job']).toBe(
+      'Until result › state = "completed" · up to 5 times, 1 s apart',
+    );
     expect(lines['passed']).toBe('Run passes');
     expect(lines['failed']).toBe('Run fails');
 

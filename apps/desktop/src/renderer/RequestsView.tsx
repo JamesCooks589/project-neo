@@ -7,6 +7,7 @@ import type {
   ValidationIssue,
   Workflow,
 } from '@project-neo/workflow-core';
+import { formatDuration } from '../shared/describe';
 import { createLatest } from '../shared/follow';
 import {
   type EditHistory,
@@ -18,17 +19,15 @@ import {
   startEditing,
   undo,
 } from '../shared/history';
-import {
-  bodyText,
-  newRequest,
-  sampleInputs,
-  usedBy,
-} from '../shared/request-edit';
-import { ApiCallError, api } from './api';
+import { newRequest, sampleInputs, usedBy } from '../shared/request-edit';
+import { matchesSearch } from '../shared/search';
+import type { HttpRequest, HttpResponse } from '../shared/step-result';
+import { ApiCallError, useApi } from './api';
 import { CodeEditor } from './CodeEditor';
-import { Dialog } from './Dialogs';
+import { Dialog, LeaveDialog } from './Dialogs';
 import { IssueList } from './Fields';
 import { RequestForm } from './RequestForm';
+import { Exchange } from './Results';
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
@@ -79,6 +78,7 @@ function SendPanel({
   environmentName: string | undefined;
   environmentId: string | undefined;
 }) {
+  const api = useApi();
   const inputNames = Object.keys(draft.inputs).join('\n');
   const [inputs, setInputs] = useState(() =>
     JSON.stringify(sampleInputs(draft), null, 2),
@@ -124,21 +124,8 @@ function SendPanel({
   }
 
   const result = sent?.kind === 'result' ? sent.result : undefined;
-  const response = result?.response as
-    | {
-        status: number;
-        headers: { name: string; value: string }[];
-        body: unknown;
-        json?: unknown;
-      }
-    | undefined;
-  const request = result?.request as
-    | {
-        method: string;
-        url: string;
-        headers: { name: string; value: string }[];
-      }
-    | undefined;
+  const response = result?.response as HttpResponse | undefined;
+  const request = result?.request as HttpRequest | undefined;
 
   return (
     <aside className="panel send-panel" data-testid="send-panel">
@@ -185,69 +172,14 @@ function SendPanel({
           </div>
         ) : (
           <>
-            <div className="run-summary">
-              <span
-                className={
-                  'badge status-' +
-                  (result!.status === 'completed'
-                    ? response !== undefined && response.status < 400
-                      ? 'passed'
-                      : 'failed'
-                    : result!.status)
-                }
-                data-testid="response-status"
-              >
-                {response === undefined ? result!.status : response.status}
-              </span>
-              <span className="muted">{result!.durationMs} ms</span>
-              {request === undefined ? null : (
-                <code className="sent-url">
-                  {request.method} {request.url}
-                </code>
-              )}
-              {result!.error === undefined ? null : (
-                <p className="problem">
-                  <strong>{result!.error.code}</strong> {result!.error.message}
-                </p>
-              )}
-            </div>
-            {response === undefined ? null : (
-              <>
-                <details className="send-section">
-                  <summary>
-                    Response headers ({response.headers.length})
-                  </summary>
-                  <ul className="headers">
-                    {response.headers.map((header, index) => (
-                      <li key={index}>
-                        <code>{header.name}</code>: {header.value}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-                <div className="send-section">
-                  <CodeEditor
-                    label="Response body"
-                    readOnly
-                    language={response.json === undefined ? 'text' : 'json'}
-                    value={bodyText(response.body, response.json)}
-                    testId="response-body"
-                  />
-                </div>
-              </>
+            {result!.error === undefined ? null : (
+              <p className="problem send-section">{result!.error.message}</p>
             )}
-            {request === undefined ? null : (
-              <details className="send-section">
-                <summary>Request sent</summary>
-                <ul className="headers">
-                  {request.headers.map((header, index) => (
-                    <li key={index}>
-                      <code>{header.name}</code>: {header.value}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
+            <Exchange
+              request={request}
+              response={response}
+              took={formatDuration(result!.durationMs)}
+            />
           </>
         )}
       </div>
@@ -281,12 +213,18 @@ export function RequestsView({
   onCreated(request: RequestDefinition): void;
   onDirtyChange(dirty: boolean): void;
 }) {
+  const api = useApi();
   const [editor, setEditor] = useState<EditHistory<RequestDefinition>>();
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
   const [dialog, setDialog] = useState<'new' | 'delete'>();
+  const [leaving, setLeaving] = useState<() => void>();
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState<string>();
+  const [search, setSearch] = useState('');
+  const listed = requests.filter((item) =>
+    matchesSearch(search, item.name, item.method, item.url.path),
+  );
   const checks = useRef(createLatest()).current;
 
   const saved = requests.find((item) => item.id === selectedId);
@@ -341,15 +279,16 @@ export function RequestsView({
         .catch((failure: unknown) => setError(message(failure)));
     }, 150);
     return () => clearTimeout(timer);
-  }, [draft, checks]);
+  }, [api, draft, checks]);
 
   const apply = (next: RequestDefinition, key?: string) =>
     setEditor((current) =>
       current === undefined ? current : record(current, next, key),
     );
 
-  async function save() {
-    if (editor === undefined || !dirty || saving) return;
+  /** Whether the draft is now saved. */
+  async function save(): Promise<boolean> {
+    if (editor === undefined || !dirty || saving) return false;
     setSaving(true);
     setError(undefined);
     const sent = editor.present;
@@ -371,6 +310,7 @@ export function RequestsView({
                 : current.present,
             },
       );
+      return true;
     } catch (failure) {
       if (
         failure instanceof ApiCallError &&
@@ -378,9 +318,16 @@ export function RequestsView({
       )
         setConflict(true);
       else setError(message(failure));
+      return false;
     } finally {
       setSaving(false);
     }
+  }
+
+  /** Goes on to something else, asking first about unsaved changes. */
+  function leave(action: () => void) {
+    if (dirty) setLeaving(() => action);
+    else action();
   }
 
   function discard() {
@@ -422,23 +369,27 @@ export function RequestsView({
       <nav className="request-list" aria-label="Saved requests">
         <div className="list-head">
           <strong>Requests</strong>
-          <button
-            type="button"
-            disabled={dirty}
-            title={dirty ? 'Save or discard your changes first.' : undefined}
-            onClick={() => setDialog('new')}
-          >
+          <button type="button" onClick={() => leave(() => setDialog('new'))}>
             New
           </button>
         </div>
+        <input
+          type="search"
+          className="list-search"
+          aria-label="Search requests"
+          placeholder="Search requests"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
         <ul>
-          {requests.map((item) => (
+          {listed.map((item) => (
             <li key={item.id}>
               <button
                 type="button"
                 className={item.id === selectedId ? 'is-current' : ''}
-                disabled={dirty && item.id !== selectedId}
-                onClick={() => onSelect(item.id)}
+                onClick={() => {
+                  if (item.id !== selectedId) leave(() => onSelect(item.id));
+                }}
                 data-testid={'request-' + item.id}
               >
                 <span className="method">{item.method}</span>
@@ -448,8 +399,12 @@ export function RequestsView({
             </li>
           ))}
         </ul>
-        {requests.length === 0 ? (
-          <p className="empty">No saved requests yet.</p>
+        {listed.length === 0 ? (
+          <p className="empty">
+            {requests.length === 0
+              ? 'No saved requests yet.'
+              : 'No requests match.'}
+          </p>
         ) : null}
       </nav>
 
@@ -462,9 +417,10 @@ export function RequestsView({
               <code>{draft.id}</code>
               <span className="muted" data-testid="request-status">
                 {saved === undefined
-                  ? 'Deleted elsewhere'
-                  : 'rev ' + editor.base.revision}
-                {dirty ? ' · unsaved changes' : ''}
+                  ? 'Deleted somewhere else'
+                  : dirty
+                    ? 'Unsaved changes'
+                    : 'Saved'}
                 {issues.length === 0
                   ? ''
                   : ' · ' +
@@ -569,6 +525,17 @@ export function RequestsView({
         />
       )}
 
+      {leaving === undefined ? null : (
+        <LeaveDialog
+          name={draft?.name ?? 'This'}
+          onSave={save}
+          onCancel={() => setLeaving(undefined)}
+          onLeave={() => {
+            setLeaving(undefined);
+            leaving();
+          }}
+        />
+      )}
       {dialog === 'new' ? (
         <NewRequestDialog
           onCancel={() => setDialog(undefined)}

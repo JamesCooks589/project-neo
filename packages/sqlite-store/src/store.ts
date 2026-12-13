@@ -9,7 +9,13 @@ import type {
   RunSummary,
   WorkspaceStore,
 } from '@project-neo/app-service';
-import { environments, requests, runs, workflows } from './schema';
+import {
+  arrangements,
+  environments,
+  requests,
+  runs,
+  workflows,
+} from './schema';
 
 export const migrationsFolder = resolve(__dirname, '../../drizzle');
 
@@ -83,6 +89,7 @@ function summaryFrom(row: typeof runs.$inferSelect): RunSummary {
     workflowId: row.workflowId,
     workflowRevision: row.workflowRevision,
     ...(row.environmentId === null ? {} : { environmentId: row.environmentId }),
+    ...(row.startedBy === null ? {} : { startedBy: row.startedBy }),
     status: row.status as RunSummary['status'],
     startedAt: row.startedAt,
     ...(row.finishedAt === null ? {} : { finishedAt: row.finishedAt }),
@@ -127,6 +134,28 @@ export async function openSqliteStore(path: string): Promise<SqliteStore> {
       requests: collection(db, requests),
       workflows: collection(db, workflows),
       environments: collection(db, environments),
+      arrangements: {
+        async list() {
+          const rows = await db.select().from(arrangements);
+          return Object.fromEntries(
+            rows.map((row) => [row.workflowId, row.arrangement]),
+          );
+        },
+        async put(workflowId, arrangement) {
+          await db
+            .insert(arrangements)
+            .values({ workflowId, arrangement })
+            .onConflictDoUpdate({
+              target: arrangements.workflowId,
+              set: { arrangement },
+            });
+        },
+        async delete(workflowId) {
+          await db
+            .delete(arrangements)
+            .where(eq(arrangements.workflowId, workflowId));
+        },
+      },
       runs: {
         async get(runId) {
           const row = await db
@@ -140,6 +169,8 @@ export async function openSqliteStore(path: string): Promise<SqliteStore> {
           const filters: SQL[] = [];
           if (query.workflowId !== undefined)
             filters.push(eq(runs.workflowId, query.workflowId));
+          if (query.environmentId !== undefined)
+            filters.push(eq(runs.environmentId, query.environmentId));
           if (query.status !== undefined)
             filters.push(eq(runs.status, query.status));
           const select = db
@@ -160,6 +191,7 @@ export async function openSqliteStore(path: string): Promise<SqliteStore> {
             workflowId: record.workflowId,
             workflowRevision: record.workflowRevision,
             environmentId: record.environmentId ?? null,
+            startedBy: record.startedBy ?? null,
             status: record.status,
             startedAt: record.startedAt,
             finishedAt: record.finishedAt ?? null,

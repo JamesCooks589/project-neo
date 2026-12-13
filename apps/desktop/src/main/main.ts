@@ -1,6 +1,7 @@
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, dialog, safeStorage, session } from 'electron';
+import { type AgentAccess, openAgentAccess } from './agents';
 import { registerIpc } from './ipc';
 import type { Cipher } from './secrets';
 import { openWorkspace, type Workspace } from './workspace';
@@ -14,6 +15,7 @@ const page = resolve(__dirname, '../../renderer/index.html');
 const pageUrl = pathToFileURL(page).href;
 let window: BrowserWindow | undefined;
 let workspace: Workspace | undefined;
+let agents: AgentAccess | undefined;
 let stopIpc: (() => void) | undefined;
 
 function createWindow() {
@@ -88,9 +90,14 @@ async function start() {
     ...keychain(),
     onProblem: (problem) => console.error(problem),
   });
+  agents = await openAgentAccess(join(app.getPath('userData'), 'agents.json'), {
+    workspace,
+    version: app.getVersion(),
+    onProblem: (problem) => console.error(problem),
+  });
   stopIpc = registerIpc(
-    workspace.service,
-    workspace.secrets,
+    workspace,
+    agents,
     (event) => event.senderFrame?.url === pageUrl,
     () => window?.webContents,
   );
@@ -110,7 +117,11 @@ app.on('before-quit', (event) => {
   // Let active runs be cancelled and stored before the process exits.
   quitting = true;
   stopIpc?.();
-  void workspace.close().finally(() => app.quit());
+  const closing = workspace;
+  void Promise.resolve(agents?.close())
+    .catch((error: unknown) => console.error(error))
+    .then(() => closing.close())
+    .finally(() => app.quit());
 });
 app.on('window-all-closed', () => app.quit());
 app.on('activate', () => {

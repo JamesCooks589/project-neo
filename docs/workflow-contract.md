@@ -38,6 +38,9 @@ requirements, an entry node, nodes, edges and explicit run limits. Revision
 numbers start at one. Revision conflicts are handled by the
 [application service](application-service.md).
 
+The workflow and any step may have a note of up to 500 characters explaining it
+to people. Notes are shown on the board and never affect a run.
+
 A request node refers to a saved request by ID and supplies bindings for its
 declared inputs. Saved request templates use requestInput references; the node
 bindings use workflowInput or earlier stepOutput references. Per-node bindings
@@ -110,6 +113,13 @@ not. Equality uses JSON values without string/number coercion. Numeric compariso
 operands must be numbers. contains takes an array and a primitive JSON value.
 Boolean groups must contain at least one predicate. Evaluation short-circuits
 and/or in declared order.
+
+Reading a path that isn't there, including any path in the JSON of a response
+that wasn't JSON, is a MISSING_VALUE error that ends the run as errored. It does
+not make a comparison false. exists is the exception: it is false for a missing
+value and true for null. To compare a value that may be missing, put exists
+before the comparison in an and. Operands of the wrong type end the run with
+TYPE_MISMATCH.
 
 ## JSON Schema and verification
 

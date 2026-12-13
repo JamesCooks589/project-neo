@@ -1,6 +1,16 @@
+import { createContext, useContext } from 'react';
 import type { ServiceEvent } from '@project-neo/app-service';
 import type { ValidationIssue } from '@project-neo/workflow-core';
-import type { ApiMethod, DesktopApi, PreloadBridge } from '../shared/api';
+import {
+  type ApiMethod,
+  apiMethods,
+  type AppEvent,
+  type DesktopApi,
+  type PreloadBridge,
+  type ProjectApi,
+  type ProjectMethod,
+  projectMethods,
+} from '../shared/api';
 
 declare global {
   interface Window {
@@ -20,50 +30,56 @@ export class ApiCallError extends Error {
   }
 }
 
-function method<K extends ApiMethod>(name: K) {
-  return (async (...args: unknown[]) => {
-    const result = await window.neo.invoke(name, args);
-    if (result.ok) return result.value;
-    throw new ApiCallError(
-      result.error.code,
-      result.error.message,
-      result.error.issues,
-    );
-  }) as DesktopApi[K];
+async function call(
+  method: ApiMethod | ProjectMethod,
+  args: unknown[],
+  projectId?: string,
+) {
+  const result = await window.neo.invoke(method, args, projectId);
+  if (result.ok) return result.value;
+  throw new ApiCallError(
+    result.error.code,
+    result.error.message,
+    result.error.issues,
+  );
 }
 
-export const api: DesktopApi = {
-  listWorkflows: method('listWorkflows'),
-  listRequests: method('listRequests'),
-  checkRequest: method('checkRequest'),
-  createRequest: method('createRequest'),
-  saveRequest: method('saveRequest'),
-  deleteRequest: method('deleteRequest'),
-  sendRequest: method('sendRequest'),
-  validateWorkflow: method('validateWorkflow'),
-  checkWorkflow: method('checkWorkflow'),
-  createWorkflow: method('createWorkflow'),
-  saveWorkflow: method('saveWorkflow'),
-  deleteWorkflow: method('deleteWorkflow'),
-  exportBundle: method('exportBundle'),
-  saveExport: method('saveExport'),
-  chooseImport: method('chooseImport'),
-  confirmImport: method('confirmImport'),
-  listEnvironments: method('listEnvironments'),
-  checkEnvironment: method('checkEnvironment'),
-  createEnvironment: method('createEnvironment'),
-  saveEnvironment: method('saveEnvironment'),
-  deleteEnvironment: method('deleteEnvironment'),
-  secretProtection: method('secretProtection'),
-  listSecrets: method('listSecrets'),
-  setSecret: method('setSecret'),
-  deleteSecret: method('deleteSecret'),
-  startRun: method('startRun'),
-  cancelRun: method('cancelRun'),
-  listRuns: method('listRuns'),
-  getRun: method('getRun'),
-};
+/** Calls that do not belong to one project. */
+export const appApi = Object.fromEntries(
+  apiMethods.map((name) => [name, (...args: unknown[]) => call(name, args)]),
+) as unknown as DesktopApi;
 
-export function onServiceEvent(listener: (event: ServiceEvent) => void) {
+/** Calls to one project. A late answer can never land in another project. */
+export function projectApi(projectId: string): ProjectApi {
+  return Object.fromEntries(
+    projectMethods.map((name) => [
+      name,
+      (...args: unknown[]) => call(name, args, projectId),
+    ]),
+  ) as unknown as ProjectApi;
+}
+
+const ApiContext = createContext<ProjectApi | undefined>(undefined);
+export const ApiProvider = ApiContext.Provider;
+
+/** The open project's calls. */
+export function useApi(): ProjectApi {
+  const api = useContext(ApiContext);
+  if (api === undefined) throw new Error('No project is open.');
+  return api;
+}
+
+export function onAppEvent(listener: (event: AppEvent) => void) {
   return window.neo.onEvent(listener);
+}
+
+/** Only the events of one project's service. */
+export function onServiceEvent(
+  projectId: string,
+  listener: (event: ServiceEvent) => void,
+) {
+  return onAppEvent((event) => {
+    if (event.type === 'service' && event.projectId === projectId)
+      listener(event.event);
+  });
 }

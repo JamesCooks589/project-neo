@@ -1,6 +1,21 @@
 import { describe, expect, test } from '@jest/globals';
 import type { WorkflowGraph } from '@project-neo/workflow-core';
-import { edgeId, layoutWorkflow, nodeSize } from '../src/shared/layout';
+import {
+  arrangementOf,
+  detours,
+  dropNode,
+  edgeId,
+  layoutWorkflow,
+  maxTitleLines,
+  moveNode,
+  nodeSize,
+  noteHeight,
+  resizeNode,
+  roundedPath,
+  titleLines,
+  widthLimits,
+} from '../src/shared/layout';
+import { outputPorts } from '../src/shared/edit';
 import { example } from './helpers';
 
 const end = (id: string) => ({
@@ -100,6 +115,25 @@ describe('board layout', () => {
     expect(rows.get('c')).toBe(rows.get('orphan'));
   });
 
+  test('makes room for notes on steps and repeats', () => {
+    const { workflow } = example();
+    for (const id of ['wait_for_job', 'create_job'])
+      workflow.nodes.find((node) => node.id === id)!.note = 'Why it is here';
+    const noted = new Map(
+      layoutWorkflow(workflow).nodes.map((node) => [node.id, node]),
+    );
+    const grown = (id: string) => noted.get(id)!.height - byId.get(id)!.height;
+    expect(grown('create_job')).toBe(noteHeight.step);
+    expect(grown('wait_for_job')).toBe(noteHeight.repeat);
+    expect(grown('job_accepted')).toBe(0);
+    expect(noted.get('poll_request')!.y - byId.get('poll_request')!.y).toBe(
+      noteHeight.repeat,
+    );
+    const top = [...noted.values()].filter((node) => !node.parentId);
+    for (const [i, a] of top.entries())
+      for (const b of top.slice(i + 1)) expect(overlaps(a, b)).toBe(false);
+  });
+
   test('handles a single node and a missing entry', () => {
     expect(
       layoutWorkflow({ entryNodeId: 'a', nodes: [end('a')], edges: [] }),
@@ -110,5 +144,177 @@ describe('board layout', () => {
       edges: [],
     });
     expect(lost.nodes.map((node) => node.y)).toEqual([0, 0]);
+  });
+});
+
+describe('connections around other steps', () => {
+  const ways = (layout: ReturnType<typeof layoutWorkflow>) =>
+    detours(layout, (node) => outputPorts[node.type]);
+
+  test('goes around a step in the way, and only then', () => {
+    const layout = layoutWorkflow(example().workflow);
+    const around = ways(layout);
+    expect([...around.keys()]).toEqual([
+      edgeId('job_accepted', 'false', 'failed'),
+    ]);
+    const repeat = layout.nodes.find((node) => node.id === 'wait_for_job')!;
+    const [, out, back] = [...around.values()][0]!;
+    // Down its side, clear of it, from above to below.
+    expect(out!.x).toBe(back!.x);
+    expect(out!.x).toBeGreaterThan(repeat.x + repeat.width);
+    expect(out!.y).toBeLessThan(repeat.y);
+    expect(back!.y).toBeGreaterThan(repeat.y + repeat.height);
+  });
+
+  test('leaves connections that pass nothing, or go backwards', () => {
+    const check = (id: string) => ({
+      id,
+      type: 'assert' as const,
+      predicate: {
+        op: 'exists' as const,
+        value: { kind: 'literal' as const, value: 1 },
+      },
+    });
+    const graph: WorkflowGraph = {
+      entryNodeId: 'a',
+      nodes: [check('a'), check('b'), end('c')],
+      edges: [{ from: 'a', port: 'pass', to: 'c' }],
+    };
+    const row = (ys: number[]) =>
+      layoutWorkflow(
+        graph,
+        Object.fromEntries(
+          ['a', 'b', 'c'].map((id, index) => [
+            id,
+            { x: 0, y: ys[index]!, width: 220 },
+          ]),
+        ),
+      );
+    expect(ways(row([0, 150, 300])).size).toBe(1);
+    expect(ways(row([0, 600, 300])).size).toBe(0);
+    expect(ways(row([300, 150, 0])).size).toBe(0);
+  });
+
+  test('rounds corners without overshooting short stretches', () => {
+    expect(roundedPath([])).toBe('');
+    expect(
+      roundedPath([
+        { x: 0, y: 0 },
+        { x: 0, y: 10 },
+        { x: 100, y: 10 },
+      ]),
+    ).toBe('M0,0 L0,5 Q0,10 10,10 L100,10');
+  });
+});
+
+describe('steps arranged by hand', () => {
+  const { workflow } = example();
+  const tidy = layoutWorkflow(workflow);
+  const start = arrangementOf(tidy);
+  const find = (layout: typeof tidy, id: string) =>
+    layout.nodes.find((node) => node.id === id)!;
+
+  test('keeps everything where it is until something is moved', () => {
+    expect(layoutWorkflow(workflow, start)).toEqual(tidy);
+    expect(layoutWorkflow(workflow, {})).toEqual(tidy);
+  });
+
+  test('moves only the step that was dragged, anywhere on the board', () => {
+    const moved = layoutWorkflow(
+      workflow,
+      moveNode(start, tidy, 'create_job', { x: -400, y: -50 }),
+    );
+    expect(find(moved, 'create_job')).toMatchObject({ x: -400, y: -50 });
+    expect(moved).toMatchObject({ x: -400, y: -50 });
+    for (const node of tidy.nodes)
+      if (node.id !== 'create_job') expect(find(moved, node.id)).toEqual(node);
+  });
+
+  test('grows a repeat with its steps and keeps them inside it', () => {
+    const before = find(tidy, 'wait_for_job');
+    const far = layoutWorkflow(
+      workflow,
+      moveNode(start, tidy, 'return_poll', { x: 1500, y: 600 }),
+    );
+    const group = find(far, 'wait_for_job');
+    const child = find(far, 'return_poll');
+    expect(child).toMatchObject({ x: 1500, y: 600 });
+    expect(group).toMatchObject({ x: before.x, y: before.y });
+    expect(group.width).toBeGreaterThan(1500 + child.width);
+    expect(group.height).toBeGreaterThan(600 + child.height);
+
+    const out = layoutWorkflow(
+      workflow,
+      moveNode(start, tidy, 'poll_request', { x: -300, y: -300 }),
+    );
+    expect(find(out, 'poll_request').x).toBeGreaterThan(0);
+    expect(find(out, 'poll_request').y).toBeGreaterThan(0);
+  });
+
+  test('puts a new step where it was dropped, in its repeat if it has one', () => {
+    const body = find(tidy, 'wait_for_job');
+    const changed = structuredClone(workflow);
+    changed.nodes.push(end('outer'));
+    const repeat = changed.nodes.find((node) => node.id === body.id)!;
+    if (repeat.type !== 'repeat') throw new Error('not a repeat');
+    repeat.body.nodes.push(end('inner'));
+    const at = { x: body.x + 400, y: body.y + 300 };
+    const outer = layoutWorkflow(
+      changed,
+      dropNode(tidy, 'outer', undefined, at),
+    );
+    expect(find(outer, 'outer')).toMatchObject(at);
+    const inner = layoutWorkflow(changed, dropNode(tidy, 'inner', body.id, at));
+    expect(find(inner, 'inner')).toMatchObject({ x: 400, y: 300 });
+  });
+
+  test('widens a step, within limits', () => {
+    const width = (id: string, to: number) =>
+      find(layoutWorkflow(workflow, resizeNode(start, id, to)), id).width;
+    expect(width('create_job', 400)).toBe(400);
+    expect(width('create_job', 5)).toBe(widthLimits.min);
+    expect(width('create_job', 5000)).toBe(widthLimits.max);
+    // A repeat is never narrower than the steps in it.
+    const group = find(tidy, 'wait_for_job').width;
+    expect(width('wait_for_job', 5)).toBe(group);
+    expect(width('wait_for_job', group + 200)).toBe(group + 200);
+  });
+
+  test('puts a new step below the one leading to it, clear of others', () => {
+    const changed: WorkflowGraph = {
+      ...workflow,
+      nodes: [...workflow.nodes, end('one'), end('two')],
+      edges: [
+        ...workflow.edges,
+        { from: 'create_job', port: 'failure', to: 'one' },
+        { from: 'create_job', port: 'other', to: 'two' },
+      ],
+    };
+    const next = layoutWorkflow(changed, start);
+    const from = find(next, 'create_job');
+    for (const id of ['one', 'two']) {
+      expect(find(next, id).y).toBeGreaterThanOrEqual(from.y + from.height);
+      for (const other of next.nodes)
+        if (other.id !== id && other.parentId === undefined)
+          expect(overlaps(find(next, id), other)).toBe(false);
+    }
+    expect(find(next, 'result_valid')).toEqual(find(tidy, 'result_valid'));
+  });
+
+  test('makes a step taller when its title wraps, and shorter when widened', () => {
+    const long = 'Confirm the refund was recorded against the right order';
+    const graph: WorkflowGraph = {
+      entryNodeId: 'a',
+      nodes: [{ ...end('a'), name: long }],
+      edges: [],
+    };
+    const narrow = layoutWorkflow(graph);
+    expect(narrow.height).toBeGreaterThan(nodeSize.height);
+    expect(
+      layoutWorkflow(graph, { a: { x: 0, y: 0, width: 600 } }).height,
+    ).toBe(nodeSize.height);
+    expect(titleLines('Short', 220)).toBe(1);
+    expect(titleLines('x'.repeat(40), 220)).toBe(2);
+    expect(titleLines('word '.repeat(200), 220)).toBe(maxTitleLines);
   });
 });
