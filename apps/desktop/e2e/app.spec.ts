@@ -514,11 +514,12 @@ test('lets steps be moved and widened, and tidied up again', async () => {
     await page.mouse.up();
   };
 
-  await drag({ x: start.x + 20, y: start.y + 12 }, { x: -120, y: 70 });
+  // Not so far that it covers another step, or scrolls a small board.
+  await drag({ x: start.x + 20, y: start.y + 12 }, { x: -60, y: 20 });
   await expect(tidy).toBeVisible();
   const moved = await box();
-  expect(Math.abs(moved.x - start.x + 120)).toBeLessThan(12);
-  expect(Math.abs(moved.y - start.y - 70)).toBeLessThan(12);
+  expect(Math.abs(moved.x - start.x + 60)).toBeLessThan(12);
+  expect(Math.abs(moved.y - start.y - 20)).toBeLessThan(12);
   // Nothing else moves, and neither does the view.
   expect(await other.boundingBox()).toEqual(otherStart);
 
