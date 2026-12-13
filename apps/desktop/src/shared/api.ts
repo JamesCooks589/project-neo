@@ -126,8 +126,9 @@ export interface ProjectApi {
   setAgentRuns(environmentId: string, allowed: boolean): Promise<AgentStatus>;
 }
 
-/** How connection details are written: a command, or an MCP client's JSON. */
-export type AgentSetup = 'claude-code' | 'json';
+/** The agents connection details can be written for; json suits any other. */
+export const agentSetups = ['claude-code', 'codex', 'gemini', 'json'] as const;
+export type AgentSetup = (typeof agentSetups)[number];
 
 /** Whether AI agents can connect. The key itself is never sent to the page. */
 export interface AgentStatus {

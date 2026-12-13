@@ -1,8 +1,51 @@
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import type { Environment } from '@project-neo/app-service';
-import type { AgentSetup, AgentStatus, Project } from '../shared/api';
+import {
+  type AgentSetup,
+  agentSetups,
+  type AgentStatus,
+  type Project,
+} from '../shared/api';
 import { describeActivity } from '../shared/agents';
 import { appApi, onAppEvent, useApi } from './api';
+import { recall, remember } from './remember';
+
+/** What to copy for each agent, and what to do with it. */
+const setups: Record<
+  AgentSetup,
+  { name: string; copy: string; steps: ReactNode }
+> = {
+  'claude-code': {
+    name: 'Claude Code',
+    copy: 'Copy Claude Code command',
+    steps:
+      'Run the command in a terminal, then start a new Claude Code session. If you connected it before, first run claude mcp remove --scope user project-neo.',
+  },
+  codex: {
+    name: 'Codex',
+    copy: 'Copy Codex settings',
+    steps: (
+      <>
+        Paste the settings at the end of Codex’s settings file, then restart
+        Codex. The file is <code>.codex\config.toml</code> in your user folder;
+        create it if it isn’t there. If it already has a{' '}
+        <code>[mcp_servers.project-neo]</code> section, replace that instead.
+      </>
+    ),
+  },
+  gemini: {
+    name: 'Gemini CLI',
+    copy: 'Copy Gemini CLI command',
+    steps:
+      'Run the command in a terminal, then start a new Gemini CLI session. It only uses connections like this in folders you have told it to trust.',
+  },
+  json: {
+    name: 'Another agent',
+    copy: 'Copy settings as JSON',
+    steps:
+      'Add the settings to any MCP client on this computer that supports HTTP. The names it expects may differ a little, so check its instructions. Websites such as ChatGPT can’t connect, as they can’t reach this computer.',
+  },
+};
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
@@ -23,6 +66,9 @@ export function AgentsView({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [copied, setCopied] = useState<AgentSetup>();
+  const [kind, setKind] = useState<AgentSetup>(
+    () => agentSetups.find((item) => item === recall('agent')) ?? 'claude-code',
+  );
 
   useEffect(() => {
     appApi
@@ -53,7 +99,7 @@ export function AgentsView({
     }
   }
 
-  const copy = (kind: AgentSetup) =>
+  const copy = () =>
     act(async () => {
       await appApi.copyAgentSetup(kind);
       setCopied(kind);
@@ -65,9 +111,9 @@ export function AgentsView({
       <div className="agents-page">
         <h2>AI agents</h2>
         <p>
-          Let an AI agent, such as Claude Code, show you how it expects your
-          API’s endpoints to fit together. It writes a workflow, and you see it
-          on the board.
+          Let an AI agent, such as Claude Code or Codex, show you how it expects
+          your API’s endpoints to fit together. It writes a workflow, and you
+          see it on the board.
         </p>
 
         {problem === undefined ? null : (
@@ -137,23 +183,34 @@ export function AgentsView({
                   Project Neo is listening at <code>{status.url}</code>, on this
                   computer only, while the app is open.
                 </p>
+                <div
+                  className="agents-kinds"
+                  role="radiogroup"
+                  aria-label="Which agent do you use?"
+                >
+                  {agentSetups.map((item) => (
+                    <label key={item}>
+                      <input
+                        type="radio"
+                        name="agent-kind"
+                        checked={kind === item}
+                        onChange={() => {
+                          setKind(item);
+                          remember('agent', item);
+                        }}
+                      />
+                      {setups[item].name}
+                    </label>
+                  ))}
+                </div>
                 <div className="agents-actions">
                   <button
                     type="button"
                     className="primary"
                     disabled={busy}
-                    onClick={() => void copy('claude-code')}
+                    onClick={() => void copy()}
                   >
-                    {copied === 'claude-code'
-                      ? 'Copied'
-                      : 'Copy Claude Code command'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void copy('json')}
-                  >
-                    {copied === 'json' ? 'Copied' : 'Copy settings as JSON'}
+                    {copied === kind ? 'Copied' : setups[kind].copy}
                   </button>
                   <button
                     type="button"
@@ -164,10 +221,9 @@ export function AgentsView({
                     Replace key
                   </button>
                 </div>
+                <p data-testid="agent-steps">{setups[kind].steps}</p>
                 <p className="muted">
-                  Run the command in a terminal, or use the JSON for another MCP
-                  client that supports HTTP. Both contain a private key, so
-                  don’t share them.
+                  What you copy contains a private key, so don’t share it.
                 </p>
                 <p className="muted">
                   The key works until you replace it, so agents stay connected

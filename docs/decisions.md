@@ -351,3 +351,16 @@ work with. The aim is that someone new can use it without a guide.
   from a schema, so before a first run a field's name has to be typed. JSON
   remains for what the choices cannot express. Which environment values a
   workflow needs is now worked out from its steps.
+
+## 2026-12-13: more AI agents
+
+- **Nothing new in the server:** Codex and Gemini CLI connect with the same
+  address and key as Claude Code, so only the copied details differ. Each was
+  checked with the real tool.
+- **Codex by pasting:** Its add command takes a key only through an environment
+  variable, which would have to be set up for good. Settings pasted into
+  config.toml work at once. The app does not edit that file itself, since it
+  belongs to another program.
+- **Websites stay out:** Agents that run on someone else's servers would need
+  the app reachable from the internet, which its access rules are there to
+  prevent.

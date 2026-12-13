@@ -1753,6 +1753,16 @@ label.check.replace {
   color: var(--muted);
   font-size: 13px;
 }
+.agents-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+.agents-kinds label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .agents-actions {
   display: flex;
   flex-wrap: wrap;

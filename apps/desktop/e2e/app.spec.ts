@@ -939,6 +939,16 @@ test('lets an AI agent show a flow, and run one only when allowed', async () => 
   await expect(access).toContainText(url!);
   expect(await page.content()).not.toContain(authorization!.slice(7));
 
+  // Each agent gets its own details and steps.
+  await access.getByRole('radio', { name: 'Codex' }).check();
+  await expect(access.getByTestId('agent-steps')).toContainText('config.toml');
+  await access.getByRole('button', { name: 'Copy Codex settings' }).click();
+  await expect
+    .poll(() =>
+      app.evaluate(() => (globalThis as unknown as { copied: string }).copied),
+    )
+    .toContain('[mcp_servers.project-neo]');
+
   const agent = new Client({ name: 'e2e-agent', version: '1.0.0' });
   await agent.connect(
     new StreamableHTTPClientTransport(new URL(url!), {

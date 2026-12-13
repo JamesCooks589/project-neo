@@ -13,6 +13,7 @@ import {
 } from 'electron';
 import { ServiceError } from '@project-neo/app-service';
 import type { WorkflowBundle } from '@project-neo/workflow-core';
+import { agentSetups } from '../shared/api';
 import { exportFileName } from '../shared/import-export';
 import type { AgentAccess } from './agents';
 import { DesktopError, readBundleFile, writeBundleFile } from './bundle-files';
@@ -65,7 +66,7 @@ function appHandlers(workspace: Workspace, agents: AgentAccess): Handlers {
     resetAgentKey: () => agents.resetKey(),
     copyAgentSetup: async (kind) =>
       clipboard.writeText(
-        agents.setupText(kind === 'claude-code' ? 'claude-code' : 'json'),
+        agents.setupText(agentSetups.find((item) => item === kind) ?? 'json'),
       ),
   };
 }
