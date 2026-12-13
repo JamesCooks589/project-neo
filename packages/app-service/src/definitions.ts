@@ -18,6 +18,21 @@ export const environmentSchema = z.strictObject({
 });
 export type Environment = z.infer<typeof environmentSchema>;
 
+/**
+ * Where a workflow's steps sit on the board, once someone has moved them. It
+ * is kept apart from the workflow, because it never affects a run and moving
+ * a step is not a new revision. Steps in a repeat are placed within it.
+ */
+export const arrangementSchema = z.record(
+  requestDefinitionSchema.shape.id,
+  z.strictObject({
+    x: z.number().min(-100_000).max(100_000),
+    y: z.number().min(-100_000).max(100_000),
+    width: z.number().min(100).max(100_000),
+  }),
+);
+export type Arrangement = z.infer<typeof arrangementSchema>;
+
 export type DefinitionKind = 'request' | 'workflow' | 'environment';
 
 export const definitionSchemas = {

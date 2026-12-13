@@ -315,3 +315,39 @@ Changes after an agent first used it and reported back:
 - **Key lifetime:** The key does not expire. It only works on this computer,
   and an expiring one would disconnect agents for no visible reason. The screen
   says this beside **Replace key**.
+
+## 2026-12-13: projects and a direct board
+
+Using the app showed that things were hard to find and the board was awkward to
+work with. The aim is that someone new can use it without a guide.
+
+- **Projects:** Workflows and environments of every API used to share one list.
+  Now each project has its own, along with its requests, secrets and history.
+  Each project is a separate folder and database rather than a column in a
+  shared one, so the service and its rules did not change, IDs cannot clash and
+  deleting a project removes its files. The cost is that nothing can be shared
+  between projects except by exporting it.
+- **Existing data:** The original database stays where it was and becomes a
+  project called My project. Nothing is moved, so there is nothing to undo if
+  something goes wrong.
+- **Agents and projects:** Tools take a project ID rather than following what
+  is on screen, which can change while an agent works. get_workspace became
+  list_projects and get_project. Permission to run is kept for each project and
+  environment, since every project may have one called Local.
+- **No edit mode:** The board could be read or edited, never both, and looked
+  locked to anyone who had not found Edit. A draft now begins with the first
+  change. Runs still use the saved revision, so the button says Save and run.
+- **Moving steps:** This reverses the earlier rule that layout is always
+  automatic. Arrangements are stored apart from the workflow, so moving a step
+  makes no revision and cannot conflict with an agent's edit. Workflows nobody
+  has arranged, including those agents write, are still laid out automatically.
+- **Connections around steps:** A connection whose way is blocked is drawn
+  round what is there, so it cannot seem to come from a step it only passes
+  behind.
+- **Results on the step:** The separate event list and trace were accurate but
+  hard to relate to the board. Selecting a step shows what it sent and received.
+- **Choosing instead of writing JSON:** Values and checks are chosen from
+  earlier steps, using the fields of the last finished run. Nothing is guessed
+  from a schema, so before a first run a field's name has to be typed. JSON
+  remains for what the choices cannot express. Which environment values a
+  workflow needs is now worked out from its steps.

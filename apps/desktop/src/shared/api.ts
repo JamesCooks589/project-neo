@@ -1,4 +1,5 @@
 import type {
+  Arrangement,
   Environment,
   ImportPreview,
   ImportResult,
@@ -25,8 +26,38 @@ export const channels = {
   event: 'neo:event',
 } as const;
 
-/** What the renderer can ask of the application service. */
+/** One API, usually: its own workflows, requests, environments and runs. */
+export interface Project {
+  id: string;
+  name: string;
+}
+
+export interface NewProject {
+  name: string;
+  /** Where the API runs, for the first environment. */
+  baseUrl: string;
+}
+
+/** What the page can ask for that does not belong to one project. */
 export interface DesktopApi {
+  listProjects(): Promise<Project[]>;
+  createProject(project: NewProject): Promise<Project>;
+  /** Adds the example workflow, with the demo API it runs against. */
+  createDemoProject(): Promise<Project>;
+  renameProject(projectId: string, name: string): Promise<Project>;
+  /** Deletes the project and everything in it. */
+  deleteProject(projectId: string): Promise<void>;
+  getAgentStatus(): Promise<AgentStatus>;
+  /** Whether agents can connect at all. */
+  setAgentAccess(enabled: boolean): Promise<AgentStatus>;
+  /** Replaces the key agents connect with. */
+  resetAgentKey(): Promise<AgentStatus>;
+  /** Copies connection details, which hold the key, to the clipboard. */
+  copyAgentSetup(kind: AgentSetup): Promise<void>;
+}
+
+/** What the page can ask of one project. */
+export interface ProjectApi {
   listWorkflows(): Promise<Workflow[]>;
   listRequests(): Promise<RequestDefinition[]>;
   /** Checks an unsaved request draft. */
@@ -48,6 +79,10 @@ export interface DesktopApi {
   /** Fails with REVISION_CONFLICT if the workflow was saved since. */
   saveWorkflow(workflow: Workflow, expectedRevision: number): Promise<Workflow>;
   deleteWorkflow(workflowId: string, expectedRevision: number): Promise<void>;
+  /** Where steps were put on the board, by workflow ID. */
+  listArrangements(): Promise<Record<string, Arrangement>>;
+  /** Without an arrangement, steps go back to the automatic layout. */
+  arrangeWorkflow(workflowId: string, arrangement?: Arrangement): Promise<void>;
   /** The bundle a workflow would export as. Fails with NOT_RUNNABLE. */
   exportBundle(workflowId: string): Promise<WorkflowBundle>;
   /** Asks where to save and writes the export; null if cancelled. */
@@ -87,15 +122,8 @@ export interface DesktopApi {
   cancelRun(runId: string): Promise<boolean>;
   listRuns(query?: RunQuery): Promise<RunSummary[]>;
   getRun(runId: string): Promise<RunRecord>;
-  getAgentStatus(): Promise<AgentStatus>;
-  /** Whether agents can connect at all. */
-  setAgentAccess(enabled: boolean): Promise<AgentStatus>;
-  /** Whether agents can run flows in one environment. */
+  /** Whether agents can run workflows in one environment. */
   setAgentRuns(environmentId: string, allowed: boolean): Promise<AgentStatus>;
-  /** Replaces the key agents connect with. */
-  resetAgentKey(): Promise<AgentStatus>;
-  /** Copies connection details, which hold the key, to the clipboard. */
-  copyAgentSetup(kind: AgentSetup): Promise<void>;
 }
 
 /** How connection details are written: a command, or an MCP client's JSON. */
@@ -104,8 +132,8 @@ export type AgentSetup = 'claude-code' | 'json';
 /** Whether AI agents can connect. The key itself is never sent to the page. */
 export interface AgentStatus {
   enabled: boolean;
-  /** The IDs of the environments agents can run flows in. */
-  runEnvironments: string[];
+  /** For each project, the environments agents can run workflows in. */
+  runsIn: Record<string, string[]>;
   /** Set while agents can connect. */
   url?: string;
   /** Why agents cannot connect although access is on. */
@@ -119,7 +147,10 @@ export type AgentEvent =
   | { type: 'agent.saved'; saved: AgentSave };
 
 /** Everything the main process tells the page about. */
-export type AppEvent = ServiceEvent | AgentEvent;
+export type AppEvent =
+  | { type: 'service'; projectId: string; event: ServiceEvent }
+  | { type: 'projects.changed'; projects: Project[] }
+  | AgentEvent;
 
 /** How well secret values are protected on this machine. */
 export interface SecretProtection {
@@ -143,8 +174,21 @@ export interface ImportCheck {
 }
 
 export type ApiMethod = keyof DesktopApi;
+export type ProjectMethod = keyof ProjectApi;
 
 export const apiMethods: readonly ApiMethod[] = [
+  'listProjects',
+  'createProject',
+  'createDemoProject',
+  'renameProject',
+  'deleteProject',
+  'getAgentStatus',
+  'setAgentAccess',
+  'resetAgentKey',
+  'copyAgentSetup',
+];
+
+export const projectMethods: readonly ProjectMethod[] = [
   'listWorkflows',
   'listRequests',
   'checkRequest',
@@ -157,6 +201,8 @@ export const apiMethods: readonly ApiMethod[] = [
   'createWorkflow',
   'saveWorkflow',
   'deleteWorkflow',
+  'listArrangements',
+  'arrangeWorkflow',
   'exportBundle',
   'saveExport',
   'chooseImport',
@@ -174,11 +220,7 @@ export const apiMethods: readonly ApiMethod[] = [
   'cancelRun',
   'listRuns',
   'getRun',
-  'getAgentStatus',
-  'setAgentAccess',
   'setAgentRuns',
-  'resetAgentKey',
-  'copyAgentSetup',
 ];
 
 export interface ApiError {
@@ -193,6 +235,11 @@ export type InvokeResult =
 
 /** The object the preload script exposes as window.neo. */
 export interface PreloadBridge {
-  invoke(method: ApiMethod, args: unknown[]): Promise<InvokeResult>;
+  /** Project methods need the project's ID; others are called without one. */
+  invoke(
+    method: ApiMethod | ProjectMethod,
+    args: unknown[],
+    projectId?: string,
+  ): Promise<InvokeResult>;
   onEvent(listener: (event: AppEvent) => void): () => void;
 }

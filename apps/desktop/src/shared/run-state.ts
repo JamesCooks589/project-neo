@@ -88,6 +88,47 @@ export function applyEvent(view: RunView, event: RunEvent): RunView {
   return next;
 }
 
+/** One time a step ran, for the list of what happened in a run. */
+export interface StepRun {
+  invocationId: string;
+  nodeId: string;
+  /** Which round of a repeat it was part of. */
+  iteration?: number;
+  status: NodeRunStatus;
+  startedAt: string;
+  finishedAt?: string;
+  port?: string;
+}
+
+/** Every time a step ran, in the order they started. */
+export function stepRuns(view: RunView): StepRun[] {
+  const runs = new Map<string, StepRun>();
+  for (const event of view.events) {
+    if (event.nodeId === undefined || event.invocationId === undefined)
+      continue;
+    if (event.type === 'node.started') {
+      runs.set(event.invocationId, {
+        invocationId: event.invocationId,
+        nodeId: event.nodeId,
+        ...(event.iteration === undefined
+          ? {}
+          : { iteration: event.iteration }),
+        status: 'running',
+        startedAt: event.timestamp,
+      });
+      continue;
+    }
+    const run = runs.get(event.invocationId);
+    const status = finishedStatuses[event.type];
+    if (run === undefined || status === undefined) continue;
+    run.status = status;
+    run.finishedAt = event.timestamp;
+    const port = payloadField(event, 'port');
+    if (typeof port === 'string') run.port = port;
+  }
+  return [...runs.values()];
+}
+
 /** Rebuilds the view of a stored run from its report. */
 export function viewFromRecord(record: RunRecord): RunView {
   let view = emptyRunView(record.runId);

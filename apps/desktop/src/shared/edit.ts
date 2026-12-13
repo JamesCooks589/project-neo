@@ -169,6 +169,116 @@ export function addNode(
   return { workflow: next, nodeId };
 }
 
+/**
+ * Where a new step goes: on a step's output, ahead of whatever that output
+ * led to, or at the start of the workflow or of a repeat's steps.
+ */
+export type StepPlace =
+  { from: string; port: string } | { startOf: string | undefined };
+
+function graphAt(workflow: Workflow, place: StepPlace) {
+  if ('from' in place) {
+    const found = findNode(workflow, place.from);
+    return found === undefined ||
+      !outputPorts[found.node.type].includes(place.port)
+      ? undefined
+      : { graph: found.graph, ownerId: found.ownerId };
+  }
+  if (place.startOf === undefined)
+    return { graph: workflow as WorkflowGraph, ownerId: undefined };
+  const owner = findNode(workflow, place.startOf)?.node;
+  return owner?.type === 'repeat'
+    ? { graph: owner.body, ownerId: owner.id }
+    : undefined;
+}
+
+/** The step that a new one at this place would lead on to, if any. */
+function following(graph: WorkflowGraph, place: StepPlace) {
+  return 'from' in place
+    ? graph.edges.find(
+        (edge) => edge.from === place.from && edge.port === place.port,
+      )?.to
+    : graph.entryNodeId;
+}
+
+/**
+ * Step types that fit at a place. A step with no outputs cannot go ahead of
+ * another, as the rest would be cut off.
+ */
+export function typesAt(workflow: Workflow, place: StepPlace): NodeType[] {
+  const at = graphAt(workflow, place);
+  if (at === undefined) return [];
+  const last = following(at.graph, place) === undefined;
+  return addableTypes(at.ownerId).filter(
+    (type) => last || outputPorts[type].length > 0,
+  );
+}
+
+/**
+ * Adds a step with placeholder settings at a place, connected on both sides.
+ * A request step calls the given request and is named after it.
+ */
+export function insertNode(
+  workflow: Workflow,
+  type: NodeType,
+  place: StepPlace,
+  request?: RequestDefinition,
+): { workflow: Workflow; nodeId: string } | undefined {
+  if (!typesAt(workflow, place).includes(type)) return undefined;
+  const next = structuredClone(workflow);
+  const { graph } = graphAt(next, place)!;
+  const taken = allIds(next);
+  const nodeId = uniqueId(taken, type);
+  taken.add(nodeId);
+  const node = defaultNode(
+    type,
+    nodeId,
+    taken,
+    request === undefined ? [] : [request],
+  );
+  if (request !== undefined) node.name = request.name;
+  graph.nodes.push(node);
+
+  const after = following(graph, place);
+  if ('from' in place) {
+    graph.edges = graph.edges.filter(
+      (edge) => !(edge.from === place.from && edge.port === place.port),
+    );
+    graph.edges.push({ from: place.from, port: place.port, to: nodeId });
+  } else graph.entryNodeId = nodeId;
+  const port = outputPorts[type][0];
+  if (after !== undefined && port !== undefined)
+    graph.edges.push({ from: nodeId, port, to: after });
+  return { workflow: next, nodeId };
+}
+
+/**
+ * Where "Add step" puts one: after the selected step, or ahead of it when it
+ * ends the flow. With nothing selected, on the first output that leads
+ * nowhere yet, or else at the start.
+ */
+export function defaultPlace(
+  workflow: Workflow,
+  selectedId: string | undefined,
+): StepPlace {
+  const selected =
+    selectedId === undefined ? undefined : findNode(workflow, selectedId);
+  if (selected === undefined) {
+    for (const node of workflow.nodes) {
+      const port = freePort({ node, graph: workflow, ownerId: undefined });
+      if (port !== undefined) return { from: node.id, port };
+    }
+    return { startOf: undefined };
+  }
+  const { node, graph, ownerId } = selected;
+  const port = freePort(selected) ?? outputPorts[node.type][0];
+  if (port !== undefined) return { from: node.id, port };
+  const into = graph.edges.find((edge) => edge.to === node.id);
+  return into === undefined
+    ? { startOf: ownerId }
+    : { from: into.from, port: into.port };
+}
+
 /** A graph must keep at least one step, so its last step cannot be removed. */
 export function canRemove(workflow: Workflow, nodeId: string) {
   const found = findNode(workflow, nodeId);

@@ -15,6 +15,13 @@
       "when": 1797165590794,
       "tag": "0001_run_started_by",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797168848919,
+      "tag": "0002_arrangements",
+      "breakpoints": true
     }
   ]
 }

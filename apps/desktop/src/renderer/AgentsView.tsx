@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { Environment } from '@project-neo/app-service';
-import type { AgentSetup, AgentStatus } from '../shared/api';
+import type { AgentSetup, AgentStatus, Project } from '../shared/api';
 import { describeActivity } from '../shared/agents';
-import { api, onAppEvent } from './api';
+import { appApi, onAppEvent, useApi } from './api';
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
@@ -11,18 +11,21 @@ function message(error: unknown) {
 /** Lets AI agents connect over MCP, and shows what they have done. */
 export function AgentsView({
   hidden,
+  project,
   environments,
 }: {
   hidden: boolean;
+  project: Project;
   environments: Environment[];
 }) {
+  const api = useApi();
   const [status, setStatus] = useState<AgentStatus>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [copied, setCopied] = useState<AgentSetup>();
 
   useEffect(() => {
-    api
+    appApi
       .getAgentStatus()
       .then(setStatus)
       .catch((failure: unknown) => setError(message(failure)));
@@ -52,7 +55,7 @@ export function AgentsView({
 
   const copy = (kind: AgentSetup) =>
     act(async () => {
-      await api.copyAgentSetup(kind);
+      await appApi.copyAgentSetup(kind);
       setCopied(kind);
     });
 
@@ -63,8 +66,8 @@ export function AgentsView({
         <h2>AI agents</h2>
         <p>
           Let an AI agent, such as Claude Code, show you how it expects your
-          API’s endpoints to fit together. It writes a flow, and you see it on
-          the board.
+          API’s endpoints to fit together. It writes a workflow, and you see it
+          on the board.
         </p>
 
         {problem === undefined ? null : (
@@ -82,26 +85,26 @@ export function AgentsView({
                 disabled={busy}
                 onChange={(event) => {
                   const enabled = event.target.checked;
-                  void act(() => api.setAgentAccess(enabled));
+                  void act(() => appApi.setAgentAccess(enabled));
                 }}
               />
               <span>
                 <strong>Let agents connect</strong>
                 <small>
-                  They can read your flows, saved requests and run history, and
-                  add or change flows and requests. They see the names of
-                  environment values and secrets, never what they are set to.
-                  Anything typed into a request as text can be read, so keep
-                  passwords and keys in secrets.
+                  In every project, they can read your workflows, saved requests
+                  and run history, and add or change workflows and requests.
+                  They see the names of environment values and secrets, never
+                  what they are set to. Anything typed into a request as text
+                  can be read, so keep passwords and keys in secrets.
                 </small>
               </span>
             </label>
             <fieldset className="agents-runs" disabled={!status.enabled}>
-              <legend>Let agents run flows in</legend>
+              <legend>Let agents run workflows in {project.name}</legend>
               <small id="agents-runs-hint">
-                Running a flow sends real requests, using the environment’s
+                Running a workflow sends real requests, using the environment’s
                 values and secrets, so only tick ones that are safe to change.
-                Anywhere else, you press Run yourself; look over what a flow
+                Anywhere else, you press Run yourself; look over what a workflow
                 sends first.
               </small>
               {environments.length === 0 ? (
@@ -112,7 +115,9 @@ export function AgentsView({
                     <input
                       type="checkbox"
                       aria-describedby="agents-runs-hint"
-                      checked={status.runEnvironments.includes(item.id)}
+                      checked={
+                        status.runsIn[project.id]?.includes(item.id) === true
+                      }
                       disabled={busy}
                       onChange={(event) => {
                         const allowed = event.target.checked;
@@ -154,7 +159,7 @@ export function AgentsView({
                     type="button"
                     disabled={busy}
                     title="Agents using the old key stop working until you connect them again"
-                    onClick={() => void act(() => api.resetAgentKey())}
+                    onClick={() => void act(() => appApi.resetAgentKey())}
                   >
                     Replace key
                   </button>

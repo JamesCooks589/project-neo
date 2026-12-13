@@ -7,7 +7,8 @@ const invokeChannel = 'neo:invoke';
 const eventChannel = 'neo:event';
 
 const bridge: PreloadBridge = {
-  invoke: (method, args) => ipcRenderer.invoke(invokeChannel, method, args),
+  invoke: (method, args, projectId) =>
+    ipcRenderer.invoke(invokeChannel, method, args, projectId),
   onEvent(listener) {
     const forward = (_event: IpcRendererEvent, payload: AppEvent) =>
       listener(payload);

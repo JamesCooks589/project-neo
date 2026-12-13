@@ -26,11 +26,15 @@ export type FollowEffect =
  */
 export function routeRunEvent(
   followedRunId: string | undefined,
-  shownWorkflowId: string | undefined,
+  shown: { workflowId: string | undefined; environmentId: string | undefined },
   event: ServiceEvent,
 ): { followedRunId: string | undefined; effect?: FollowEffect } {
-  if (event.type === 'run.started' && event.run.workflowId === shownWorkflowId)
-    // Follow the newest run of the workflow on screen.
+  if (
+    event.type === 'run.started' &&
+    event.run.workflowId === shown.workflowId &&
+    event.run.environmentId === shown.environmentId
+  )
+    // Follow the newest run of the workflow and environment on screen.
     return {
       followedRunId: event.run.runId,
       effect: { kind: 'show-live', run: event.run },

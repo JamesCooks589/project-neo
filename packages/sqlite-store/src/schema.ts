@@ -1,5 +1,6 @@
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import type {
+  Arrangement,
   Environment,
   RunRecord,
   RunStarter,
@@ -32,6 +33,14 @@ export const environments = sqliteTable('environments', {
   revision: integer('revision').notNull(),
   definition: text('definition', { mode: 'json' })
     .$type<Environment>()
+    .notNull(),
+});
+
+/** Where steps were put on the board; not part of the workflow itself. */
+export const arrangements = sqliteTable('arrangements', {
+  workflowId: text('workflow_id').primaryKey(),
+  arrangement: text('arrangement', { mode: 'json' })
+    .$type<Arrangement>()
     .notNull(),
 });
 

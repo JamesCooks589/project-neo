@@ -90,16 +90,13 @@ async function start() {
     ...keychain(),
     onProblem: (problem) => console.error(problem),
   });
-  const { service, secrets } = workspace;
   agents = await openAgentAccess(join(app.getPath('userData'), 'agents.json'), {
-    service,
+    workspace,
     version: app.getVersion(),
-    secretNames: (environmentId) => secrets.names(environmentId),
     onProblem: (problem) => console.error(problem),
   });
   stopIpc = registerIpc(
-    service,
-    secrets,
+    workspace,
     agents,
     (event) => event.senderFrame?.url === pageUrl,
     () => window?.webContents,

@@ -19,6 +19,8 @@ import {
   type WorkflowBundle,
 } from '@project-neo/workflow-core';
 import {
+  type Arrangement,
+  arrangementSchema,
   type DefinitionKind,
   type Environment,
   parseDefinition,
@@ -159,6 +161,10 @@ export interface AppService {
      * Nothing is stored. Issue paths are bundle paths, as from validate.
      */
     check(input: unknown): Promise<ValidationIssue[]>;
+    /** Where people have put steps on the board, by workflow ID. */
+    arrangements(): Promise<Record<string, Arrangement>>;
+    /** Leave the arrangement out to go back to the automatic layout. */
+    arrange(id: string, arrangement?: unknown): Promise<void>;
   };
   environments: DefinitionApi<Environment> & {
     /** Checks an unsaved environment, such as an editor's draft. */
@@ -508,7 +514,22 @@ export async function openAppService(
       },
     },
     workflows: {
-      ...definitions('workflow', store.workflows),
+      ...definitions('workflow', store.workflows, (id) =>
+        store.arrangements.delete(id),
+      ),
+      arrangements: () => store.arrangements.list(),
+      arrange: (id, input) =>
+        exclusive(async () => {
+          await required(store.workflows.get(id), 'workflow', id);
+          if (input === undefined) return store.arrangements.delete(id);
+          const parsed = arrangementSchema.safeParse(input);
+          if (!parsed.success)
+            throw new ServiceError(
+              'INVALID_DEFINITION',
+              'That is not a usable arrangement of steps.',
+            );
+          await store.arrangements.put(id, parsed.data);
+        }),
       async validate(id) {
         const validation = validateWorkflowBundle(await assemble(id));
         return validation.ok ? [] : validation.errors;

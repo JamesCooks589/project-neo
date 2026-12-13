@@ -15,7 +15,8 @@ import {
 } from '@project-neo/app-service';
 import { type AgentAccess, openAgentAccess } from '../src/main/agents';
 import { describeActivity } from '../src/shared/agents';
-import type { AgentEvent } from '../src/shared/api';
+import type { AgentEvent, Project } from '../src/shared/api';
+import type { OpenProject, WorkspaceEvent } from '../src/main/workspace';
 
 const key = 'k'.repeat(43);
 const cleanup: (() => unknown)[] = [];
@@ -40,21 +41,52 @@ function settings(contents: unknown = {}) {
 }
 
 async function open(path: string, problems: string[] = []) {
-  const service: AppService = await openAppService({
-    store: createMemoryStore(),
-    http: { execute: () => Promise.reject(new Error('No HTTP here.')) },
-  });
-  for (const id of ['local', 'staging'])
-    await service.environments.create({ id, name: id, values: {} });
-  cleanup.push(() => service.close());
+  const listeners = new Set<(event: WorkspaceEvent) => void>();
+  const services = new Map<string, AppService>();
+  let projects: Project[] = [];
+  for (const projectId of ['shop', 'blog']) {
+    const service = await openAppService({
+      store: createMemoryStore(),
+      http: { execute: () => Promise.reject(new Error('No HTTP here.')) },
+    });
+    cleanup.push(() => service.close());
+    for (const id of ['local', 'staging'])
+      await service.environments.create({ id, name: id, values: {} });
+    service.subscribe((event) =>
+      listeners.forEach((tell) => tell({ type: 'service', projectId, event })),
+    );
+    services.set(projectId, service);
+    projects.push({ id: projectId, name: projectId });
+  }
   const access: AgentAccess = await openAgentAccess(path, {
-    service,
+    workspace: {
+      projects: () => projects,
+      open: async (id) => {
+        const service = services.get(id);
+        if (service === undefined)
+          throw Object.assign(new Error('No project'), { code: 'NOT_FOUND' });
+        return {
+          service,
+          secrets: { names: () => [] },
+        } as unknown as OpenProject;
+      },
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    },
     version: '0.1.0',
-    secretNames: () => [],
     onProblem: (problem) => problems.push(problem),
   });
   cleanup.push(() => access.close());
-  return Object.assign(access, { service });
+  return Object.assign(access, {
+    service: services.get('shop')!,
+    deleteProject(id: string) {
+      projects = projects.filter((item) => item.id !== id);
+      for (const tell of listeners)
+        tell({ type: 'projects.changed', projects });
+    },
+  });
 }
 
 /** The status an MCP request gets, or undefined when nothing is listening. */
@@ -83,7 +115,7 @@ describe('agent access', () => {
     const access = await open(join(folder, 'missing.json'));
     expect(access.status()).toEqual({
       enabled: false,
-      runEnvironments: [],
+      runsIn: {},
       activity: [],
     });
     expect(() => access.setupText('claude-code')).toThrow('Turn on access');
@@ -113,13 +145,13 @@ describe('agent access', () => {
       },
     });
     expect(await ask(access, url!, text)).toBe(200);
-    await access.allowRuns('local', true);
+    await access.allowRuns('shop', 'local', true);
     await access.close();
 
     const reopened = await open(path);
     expect(reopened.status()).toMatchObject({
       enabled: true,
-      runEnvironments: ['local'],
+      runsIn: { shop: ['local'] },
       url: expect.stringContaining('127.0.0.1'),
     });
     const again = reopened.status().url!;
@@ -132,16 +164,23 @@ describe('agent access', () => {
   test('allows runs one environment at a time', async () => {
     const { path } = settings({ enabled: true });
     const access = await open(path);
-    await access.allowRuns('local', true);
-    await access.allowRuns('staging', true);
+    await access.allowRuns('shop', 'local', true);
+    await access.allowRuns('shop', 'staging', true);
     // Asking twice does not list it twice.
-    const both = await access.allowRuns('local', true);
-    expect([...both.runEnvironments].sort()).toEqual(['local', 'staging']);
-    const one = await access.allowRuns('staging', false);
-    expect(one.runEnvironments).toEqual(['local']);
-    await expect(access.allowRuns('missing', true)).rejects.toMatchObject({
-      code: 'NOT_FOUND',
-    });
+    const both = await access.allowRuns('shop', 'local', true);
+    expect([...both.runsIn['shop']!].sort()).toEqual(['local', 'staging']);
+    const one = await access.allowRuns('shop', 'staging', false);
+    expect(one.runsIn).toEqual({ shop: ['local'] });
+    for (const [project, environment] of [
+      ['shop', 'missing'],
+      ['missing', 'local'],
+    ] as const)
+      await expect(
+        access.allowRuns(project, environment, true),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    // The other project has an environment with the same ID.
+    const two = await access.allowRuns('blog', 'local', true);
+    expect(two.runsIn).toEqual({ shop: ['local'], blog: ['local'] });
 
     // A new environment with a deleted one's ID starts without permission.
     await access.service.environments.delete('local', 1);
@@ -151,18 +190,26 @@ describe('agent access', () => {
       values: {},
     });
     const after = await access.setEnabled(true);
-    expect(after.runEnvironments).toEqual([]);
-    expect(JSON.parse(readFileSync(path, 'utf8')).runEnvironments).toEqual([]);
+    expect(after.runsIn).toEqual({ blog: ['local'] });
+    expect(JSON.parse(readFileSync(path, 'utf8')).runsIn).toEqual({
+      blog: ['local'],
+    });
+    access.deleteProject('blog');
+    expect((await access.setEnabled(true)).runsIn).toEqual({});
   });
 
   test('drops permissions it cannot use when it opens', async () => {
     // An earlier version allowed runs everywhere; that is not carried over.
     const older = await open(settings({ runsAllowed: true }).path);
-    expect(older.status().runEnvironments).toEqual([]);
-    const { path } = settings({ runEnvironments: ['local', 'deleted', 7] });
-    expect((await open(path)).status().runEnvironments).toEqual(['local']);
-    const odd = await open(settings({ runEnvironments: 'local' }).path);
-    expect(odd.status().runEnvironments).toEqual([]);
+    expect(older.status().runsIn).toEqual({});
+    const { path } = settings({
+      runsIn: { shop: ['local', 7], gone: ['local'] },
+    });
+    expect((await open(path)).status().runsIn).toEqual({ shop: ['local'] });
+    for (const runsIn of [{ shop: 'local' }, 'local', null]) {
+      const odd = await open(settings({ runsIn }).path);
+      expect(odd.status().runsIn['shop'] ?? []).toEqual([]);
+    }
   });
 
   test('replacing the key shuts out agents using the old one', async () => {
@@ -228,6 +275,6 @@ test('describes what agents did', () => {
   expect(line('check_flow', false, 'Checkout')).toBe(
     'Found issues in Checkout',
   );
-  expect(line('get_workspace', true)).toBe('Looked at the workspace');
+  expect(line('get_project', true, 'Shop API')).toBe('Looked at Shop API');
   expect(line('something_new', false)).toBe('something_new failed');
 });

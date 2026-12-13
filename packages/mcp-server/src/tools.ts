@@ -10,10 +10,27 @@ import { z } from 'zod';
 import { formatGuide, instructions } from './guide';
 import { describeRun, describeStep } from './runs';
 
+/** One of the user's projects, such as an API, with its own workflows. */
+export interface AgentProject {
+  id: string;
+  name: string;
+}
+
+export interface AgentProjects {
+  list(): AgentProject[];
+  /** Throws a ServiceError, NOT_FOUND, for an unknown ID. */
+  open(projectId: string): Promise<{
+    service: AppService;
+    /** Names only. Secret values are never available to agents. */
+    secretNames(environmentId: string): string[];
+  }>;
+}
+
 /** One thing an agent did, for the app to show the user. */
 export interface AgentActivity {
   at: string;
   tool: string;
+  projectId?: string;
   /** What it was about, such as a flow's name. */
   subject?: string;
   ok: boolean;
@@ -23,24 +40,24 @@ export interface AgentActivity {
 
 /** A flow an agent created or changed. */
 export interface AgentSave {
+  projectId: string;
   workflowId: string;
   name: string;
   change: 'created' | 'updated';
 }
 
 export interface AgentToolsOptions {
-  service: AppService;
+  projects: AgentProjects;
   version: string;
-  /** Names only. Secret values are never available to agents. */
-  secretNames(environmentId: string): string[];
   /** Read on every call, so turning runs off applies at once. */
-  runsAllowed(environmentId: string): boolean;
+  runsAllowed(projectId: string, environmentId: string): boolean;
   onActivity?(activity: AgentActivity): void;
   onSaved?(saved: AgentSave): void;
   /** How long run_flow waits before handing back a run still going. */
   runWaitMs?: number;
 }
 
+const projectId = z.string().describe('From list_projects.');
 const flowInput = z
   .record(z.string(), z.unknown())
   .describe('The complete flow object described by get_flow_format.');
@@ -64,7 +81,6 @@ function givenName(flow: Record<string, unknown>) {
 
 /** Creates one server. Serving is stateless, so each request gets its own. */
 export function createAgentServer(options: AgentToolsOptions): McpServer {
-  const { service } = options;
   const server = new McpServer(
     { name: 'project-neo', title: 'Project Neo', version: options.version },
     { instructions },
@@ -76,6 +92,7 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
    */
   async function answer(
     tool: string,
+    project: string | undefined,
     work: (
       about: (subject: string) => void,
       warn: (problem: string) => void,
@@ -87,6 +104,7 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
       options.onActivity?.({
         at: new Date().toISOString(),
         tool,
+        ...(project === undefined ? {} : { projectId: project }),
         ...(subject === undefined ? {} : { subject }),
         ok: problem === undefined,
         ...(problem === undefined ? {} : { problem }),
@@ -123,7 +141,10 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
   }
 
   /** What saving a flow would change, and what it needs to run. */
-  async function review(flow: unknown) {
+  async function review(
+    { service, secretNames }: Awaited<ReturnType<AgentProjects['open']>>,
+    flow: unknown,
+  ) {
     const preview = await service.previewImport(flow);
     const environments = await service.environments.list();
     const needed = (
@@ -163,7 +184,7 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
           Object.hasOwn(item.values, name),
         ),
         secrets: needed('secret', (item, name) =>
-          options.secretNames(item.id).includes(name),
+          secretNames(item.id).includes(name),
         ),
         // Saved requests are shared, so changing one changes other flows.
         ...(affected.length === 0
@@ -178,6 +199,8 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
     };
   }
 
+  const nameOf = (id: string) =>
+    options.projects.list().find((item) => item.id === id)?.name ?? id;
   const readOnly = { readOnlyHint: true, openWorldHint: false };
 
   server.registerTool(
@@ -188,25 +211,43 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
         'Explains how to write a flow, with a complete example. Read it before writing or changing one.',
       annotations: readOnly,
     },
-    () => answer('get_flow_format', async () => formatGuide),
+    () => answer('get_flow_format', undefined, async () => formatGuide),
   );
 
   server.registerTool(
-    'get_workspace',
+    'list_projects',
     {
-      title: 'See what is in the workspace',
+      title: 'List the projects',
       description:
-        'Lists the saved flows, saved requests and environments. For environments it gives the names of values and secrets, never what they are set to, and whether the user lets agents run flows there.',
+        "Lists the user's projects. Each is usually one API, with its own flows, saved requests and environments. The other tools need a project ID from here.",
       annotations: readOnly,
     },
     () =>
-      answer('get_workspace', async () => {
+      answer('list_projects', undefined, async () => ({
+        projects: options.projects.list(),
+      })),
+  );
+
+  server.registerTool(
+    'get_project',
+    {
+      title: 'See what is in a project',
+      description:
+        'Lists the saved flows, saved requests and environments of a project. For environments it gives the names of values and secrets, never what they are set to, and whether the user lets agents run flows there.',
+      inputSchema: z.object({ projectId }),
+      annotations: readOnly,
+    },
+    ({ projectId }) =>
+      answer('get_project', projectId, async (about) => {
+        const { service, secretNames } = await options.projects.open(projectId);
+        about(nameOf(projectId));
         const [flows, requests, environments] = await Promise.all([
           service.workflows.list(),
           service.requests.list(),
           service.environments.list(),
         ]);
         return {
+          project: { id: projectId, name: nameOf(projectId) },
           flows: flows.map((item) => ({
             id: item.id,
             name: item.name,
@@ -224,8 +265,8 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
             id: item.id,
             name: item.name,
             valueNames: Object.keys(item.values),
-            secretNames: options.secretNames(item.id),
-            runsAllowed: options.runsAllowed(item.id),
+            secretNames: secretNames(item.id),
+            runsAllowed: options.runsAllowed(projectId, item.id),
           })),
         };
       }),
@@ -237,12 +278,13 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
       title: 'Read a flow',
       description:
         'Returns a saved flow with the requests it uses, and anything stopping it from running. Keep its revision numbers if you change it.',
-      inputSchema: z.object({ flowId: z.string() }),
+      inputSchema: z.object({ projectId, flowId: z.string() }),
       annotations: readOnly,
     },
-    ({ flowId }) =>
-      answer('get_flow', async (about) => {
+    ({ projectId, flowId }) =>
+      answer('get_flow', projectId, async (about) => {
         about(flowId);
+        const { service } = await options.projects.open(projectId);
         const workflow = await service.workflows.get(flowId);
         about(workflow.name);
         const used = referencedRequestIds(workflow);
@@ -264,14 +306,15 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
       title: 'Check a flow without saving it',
       description:
         'Checks a flow without saving or sending anything. Always returns valid and issues. For a valid flow, it also says what saving would change and which environment values and secrets it needs.',
-      inputSchema: z.object({ flow: flowInput }),
+      inputSchema: z.object({ projectId, flow: flowInput }),
       annotations: readOnly,
     },
-    ({ flow }) =>
-      answer('check_flow', async (about, warn) => {
+    ({ projectId, flow }) =>
+      answer('check_flow', projectId, async (about, warn) => {
         about(givenName(flow));
+        const project = await options.projects.open(projectId);
         try {
-          const { changes, needs } = await review(flow);
+          const { changes, needs } = await review(project, flow);
           return { valid: true, issues: [], changes, needs };
         } catch (error) {
           if (!(error instanceof ServiceError) || error.issues.length === 0)
@@ -295,6 +338,7 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
       description:
         'Saves a flow and its requests, and tells the user it is there. Nothing is sent to the API. To change a saved flow or request, start from get_flow, keep its revision numbers and set replace to true.',
       inputSchema: z.object({
+        projectId,
         flow: flowInput,
         replace: z
           .boolean()
@@ -307,18 +351,19 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
         openWorldHint: false,
       },
     },
-    ({ flow, replace }) =>
-      answer('save_flow', async (about) => {
+    ({ projectId, flow, replace }) =>
+      answer('save_flow', projectId, async (about) => {
         about(givenName(flow));
-        const { bundle, needs } = await review(flow);
-        const result = await service.importBundle(bundle, {
+        const project = await options.projects.open(projectId);
+        const { bundle, needs } = await review(project, flow);
+        const result = await project.service.importBundle(bundle, {
           replace,
           checkRevisions: true,
         });
         const { id, name, revision } = result.workflow;
         const change = overallChange(result.changes);
         if (change !== 'unchanged')
-          options.onSaved?.({ workflowId: id, name, change });
+          options.onSaved?.({ projectId, workflowId: id, name, change });
         return {
           saved: { flowId: id, name, revision },
           changes: result.changes,
@@ -332,10 +377,11 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
     {
       title: 'Run a flow',
       description:
-        'Runs a saved flow, sending real requests to the environment you name. Only works where get_workspace says runsAllowed for that environment. Returns what each step did, or the run ID if it takes longer than a short wait.',
+        'Runs a saved flow, sending real requests to the environment you name. Only works where get_project says runsAllowed for that environment. Returns what each step did, or the run ID if it takes longer than a short wait.',
       inputSchema: z.object({
+        projectId,
         flowId: z.string(),
-        environmentId: z.string().describe('From get_workspace.'),
+        environmentId: z.string().describe('From get_project.'),
         inputs: z
           .record(z.string(), z.unknown())
           .optional()
@@ -347,12 +393,13 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
         openWorldHint: true,
       },
     },
-    ({ flowId, environmentId, inputs }) =>
-      answer('run_flow', async (about) => {
+    ({ projectId, flowId, environmentId, inputs }) =>
+      answer('run_flow', projectId, async (about) => {
         about(flowId);
+        const { service } = await options.projects.open(projectId);
         about((await service.workflows.get(flowId)).name);
         const environment = await service.environments.get(environmentId);
-        if (!options.runsAllowed(environmentId))
+        if (!options.runsAllowed(projectId, environmentId))
           throw new Error(
             'The user has not allowed agents to run flows in ' +
               environment.name +
@@ -391,18 +438,22 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
       description:
         'Lists recent runs, newest first. startedBy says whether the user or an agent started each one; it is missing for older runs.',
       inputSchema: z.object({
+        projectId,
         flowId: z.string().optional(),
+        environmentId: z.string().optional(),
         limit: z.number().int().min(1).max(50).default(10),
       }),
       annotations: readOnly,
     },
-    ({ flowId, limit }) =>
-      answer('list_runs', async (about) => {
+    ({ projectId, flowId, environmentId, limit }) =>
+      answer('list_runs', projectId, async (about) => {
         if (flowId !== undefined) about(flowId);
+        const { service } = await options.projects.open(projectId);
         return {
           runs: await service.runs.list({
             limit,
             ...(flowId === undefined ? {} : { workflowId: flowId }),
+            ...(environmentId === undefined ? {} : { environmentId }),
           }),
         };
       }),
@@ -415,14 +466,16 @@ export function createAgentServer(options: AgentToolsOptions): McpServer {
       description:
         'Shows what each step of a run sent, received and decided. Pass stepId for everything recorded about one step. Secrets are redacted.',
       inputSchema: z.object({
+        projectId,
         runId: z.string(),
         stepId: z.string().optional(),
       }),
       annotations: readOnly,
     },
-    ({ runId, stepId }) =>
-      answer('get_run', async (about) => {
+    ({ projectId, runId, stepId }) =>
+      answer('get_run', projectId, async (about) => {
         about(stepId === undefined ? runId : stepId + ' in ' + runId);
+        const { service } = await options.projects.open(projectId);
         const record = await service.runs.get(runId);
         return stepId === undefined
           ? describeRun(record)

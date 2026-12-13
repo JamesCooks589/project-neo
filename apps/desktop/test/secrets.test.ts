@@ -155,7 +155,9 @@ describe('workspace secrets', () => {
   test('sends with the selected environment’s secrets, and drops them with it', async () => {
     const workspace = await openWorkspace(folder(), { cipher });
     try {
-      const { service, secrets } = workspace;
+      const { service, secrets } = await workspace.open(
+        workspace.projects()[0]!.id,
+      );
       await service.environments.create({
         id: 'staging',
         name: 'Staging',

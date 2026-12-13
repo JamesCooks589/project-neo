@@ -30,8 +30,8 @@ import {
   undo,
 } from '../shared/history';
 import { issuesAt } from '../shared/request-edit';
-import { ApiCallError, api } from './api';
-import { Dialog } from './Dialogs';
+import { ApiCallError, useApi } from './api';
+import { Dialog, LeaveDialog } from './Dialogs';
 import { IssueList, TextField } from './Fields';
 
 /** The demo environment the app points at its built-in API on each launch. */
@@ -161,6 +161,7 @@ function SecretsPanel({
   protection: SecretProtection | undefined;
   referenced: Map<string, string[]>;
 }) {
+  const api = useApi();
   const environmentId = environment?.id;
   const [names, setNames] = useState<string[]>([]);
   const [name, setName] = useState('');
@@ -398,9 +399,11 @@ export function EnvironmentsView({
   onCreated(environment: Environment): void;
   onDirtyChange(dirty: boolean): void;
 }) {
+  const api = useApi();
   const [editor, setEditor] = useState<EditHistory<Environment>>();
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
   const [dialog, setDialog] = useState<'new' | 'delete'>();
+  const [leaving, setLeaving] = useState<() => void>();
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState<string>();
@@ -422,7 +425,7 @@ export function EnvironmentsView({
       .secretProtection()
       .then(setProtection)
       .catch((failure: unknown) => setError(message(failure)));
-  }, []);
+  }, [api]);
 
   // Keep a valid selection; one deleted elsewhere with unsaved edits stays.
   useEffect(() => {
@@ -463,15 +466,16 @@ export function EnvironmentsView({
         .catch((failure: unknown) => setError(message(failure)));
     }, 150);
     return () => clearTimeout(timer);
-  }, [draft, checks]);
+  }, [api, draft, checks]);
 
   const apply = (next: Environment, key?: string) =>
     setEditor((current) =>
       current === undefined ? current : record(current, next, key),
     );
 
-  async function save() {
-    if (editor === undefined || !dirty || saving) return;
+  /** Whether the draft is now saved. */
+  async function save(): Promise<boolean> {
+    if (editor === undefined || !dirty || saving) return false;
     setSaving(true);
     setError(undefined);
     const sent = editor.present;
@@ -492,6 +496,7 @@ export function EnvironmentsView({
                 : current.present,
             },
       );
+      return true;
     } catch (failure) {
       if (
         failure instanceof ApiCallError &&
@@ -499,9 +504,16 @@ export function EnvironmentsView({
       )
         setConflict(true);
       else setError(message(failure));
+      return false;
     } finally {
       setSaving(false);
     }
+  }
+
+  /** Goes on to something else, asking first about unsaved changes. */
+  function leave(action: () => void) {
+    if (dirty) setLeaving(() => action);
+    else action();
   }
 
   function discard() {
@@ -548,12 +560,7 @@ export function EnvironmentsView({
       <nav className="request-list" aria-label="Environments">
         <div className="list-head">
           <strong>Environments</strong>
-          <button
-            type="button"
-            disabled={dirty}
-            title={dirty ? 'Save or discard your changes first.' : undefined}
-            onClick={() => setDialog('new')}
-          >
+          <button type="button" onClick={() => leave(() => setDialog('new'))}>
             New
           </button>
         </div>
@@ -563,8 +570,9 @@ export function EnvironmentsView({
               <button
                 type="button"
                 className={item.id === selectedId ? 'is-current' : ''}
-                disabled={dirty && item.id !== selectedId}
-                onClick={() => onSelect(item.id)}
+                onClick={() => {
+                  if (item.id !== selectedId) leave(() => onSelect(item.id));
+                }}
                 data-testid={'environment-' + item.id}
               >
                 <span className="request-name">{item.name}</span>
@@ -593,9 +601,10 @@ export function EnvironmentsView({
               <code>{draft.id}</code>
               <span className="muted" data-testid="environment-status">
                 {saved === undefined
-                  ? 'Deleted elsewhere'
-                  : 'rev ' + editor.base.revision}
-                {dirty ? ' · unsaved changes' : ''}
+                  ? 'Deleted somewhere else'
+                  : dirty
+                    ? 'Unsaved changes'
+                    : 'Saved'}
                 {issues.length === 0
                   ? ''
                   : ' · ' +
@@ -764,6 +773,17 @@ export function EnvironmentsView({
         referenced={referenced.secret}
       />
 
+      {leaving === undefined ? null : (
+        <LeaveDialog
+          name={draft?.name ?? 'This'}
+          onSave={save}
+          onCancel={() => setLeaving(undefined)}
+          onLeave={() => {
+            setLeaving(undefined);
+            leaving();
+          }}
+        />
+      )}
       {dialog === 'new' ? (
         <NewEnvironmentDialog
           onCancel={() => setDialog(undefined)}

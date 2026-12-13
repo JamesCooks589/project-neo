@@ -12,7 +12,7 @@ People and external AI assistants will work with the same workflow model. A loca
 
 This project is intended for learning, personal use, and as a portfolio piece.
 
-![The desktop app after running the example workflow: the board shows each step completed, the poll loop ran three times, and the side panel lists the run's events.](docs/images/desktop-run.png)
+![The desktop app after running the example workflow: the board shows each step done, the repeat finished in its third round, and the side panel lists each step with how long it took.](docs/images/desktop-run.png)
 
 ## Planned technology
 
@@ -74,10 +74,13 @@ Working now:
 - Durable SQLite storage with committed Drizzle migrations, plus an in-memory
   store for tests.
 - A desktop app (Electron, React and React Flow) that shows a workflow on a
-  board, runs it, animates progress live and keeps a browsable run history
-  with a per-invocation trace.
-- Workflow editing on the board: create workflows, add, connect and configure
-  steps, with live validation on each step, undo and revision-checked saves.
+  board, runs it and shows progress live. Click a step to see the request it
+  sent and the response it got. Earlier runs stay in the history.
+- Projects, usually one per API, each with its own workflows, requests,
+  environments, secrets and history.
+- Editing directly on the board: add steps where you want them, connect, move
+  and widen them, and choose values from real responses instead of writing
+  JSON. Steps are checked as you go, with undo and revision-checked saves.
 - A saved request library in the app: edit method, URL, inputs, query,
   headers, body and authentication (with CodeMirror for JSON), check each
   change live and send a draft to see the real response before saving.
@@ -103,8 +106,8 @@ npm run desktop
 
 This opens the desktop app with the example workflow and a local demo API, so
 no third-party service or API key is needed. Press Run to watch it create a
-job, poll until it completes and check the result. The workspace is stored in
-your user data folder, so runs remain in History after a restart. See the
+job, poll until it completes and check the result. Projects are stored in your
+user data folder, so runs remain in History after a restart. See the
 [desktop app guide](docs/desktop-app.md).
 
 The same workflow also runs without a window:

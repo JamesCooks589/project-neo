@@ -138,11 +138,34 @@ describe.each([
       const ids = async (query: Parameters<typeof store.runs.list>[0]) =>
         (await store.runs.list(query)).map((item) => item.runId);
       expect(await ids({ workflowId: 'wf_a' })).toEqual(['r2', 'r1']);
+      expect(await ids({ environmentId: 'local' })).toEqual(['r3']);
+      expect(await ids({ environmentId: 'other' })).toEqual([]);
       expect(await ids({ status: 'running' })).toEqual(['r3', 'r2']);
       expect(await ids({ workflowId: 'wf_a', status: 'failed' })).toEqual([
         'r1',
       ]);
       expect(await ids({ limit: 1 })).toEqual(['r3']);
+    }));
+
+  test('keeps arrangements by workflow', () =>
+    withStore(async (store) => {
+      const first = { start: { x: -10, y: 4.5, width: 220 } };
+      await store.arrangements.put('wf_a', first);
+      await store.arrangements.put('wf_b', {});
+      await store.arrangements.put('wf_a', {
+        ...first,
+        end: { x: 0, y: 100, width: 300 },
+      });
+      expect(Object.keys(await store.arrangements.list()).sort()).toEqual([
+        'wf_a',
+        'wf_b',
+      ]);
+      expect((await store.arrangements.list())['wf_a']).toEqual({
+        ...first,
+        end: { x: 0, y: 100, width: 300 },
+      });
+      await store.arrangements.delete('wf_a');
+      expect(await store.arrangements.list()).toEqual({ wf_b: {} });
     }));
 
   test('commits a successful transaction and rolls back a failed one', () =>
@@ -195,7 +218,7 @@ describe('sqlite store files', () => {
     try {
       expect(
         raw.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get(),
-      ).toEqual({ n: 2 });
+      ).toEqual({ n: 3 });
       expect(raw.prepare('PRAGMA journal_mode').get()).toEqual({
         journal_mode: 'wal',
       });

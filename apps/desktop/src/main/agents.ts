@@ -6,13 +6,13 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import type { AppService } from '@project-neo/app-service';
 import {
   type AgentActivity,
   type AgentServer,
   startAgentServer,
 } from '@project-neo/mcp-server';
 import type { AgentEvent, AgentSetup, AgentStatus } from '../shared/api';
+import type { Workspace } from './workspace';
 
 /** Fixed, so an agent's saved connection still works after a restart. */
 export const defaultAgentPort = 4320;
@@ -20,8 +20,8 @@ const maxActivity = 50;
 
 interface Settings {
   enabled: boolean;
-  /** The IDs of the environments agents may run flows in. */
-  runEnvironments: string[];
+  /** For each project, the environments agents may run workflows in. */
+  runsIn: Record<string, string[]>;
   port: number;
   key: string;
 }
@@ -30,8 +30,12 @@ export interface AgentAccess {
   status(): AgentStatus;
   /** Starts or stops serving agents to match, and remembers the choice. */
   setEnabled(enabled: boolean): Promise<AgentStatus>;
-  /** Fails with NOT_FOUND for no such environment. */
-  allowRuns(environmentId: string, allowed: boolean): Promise<AgentStatus>;
+  /** Fails with NOT_FOUND for no such project or environment. */
+  allowRuns(
+    projectId: string,
+    environmentId: string,
+    allowed: boolean,
+  ): Promise<AgentStatus>;
   /** Replaces the key, which disconnects every agent using the old one. */
   resetKey(): Promise<AgentStatus>;
   /** Connection details to paste into an agent. Contains the key. */
@@ -41,9 +45,8 @@ export interface AgentAccess {
 }
 
 export interface AgentAccessOptions {
-  service: AppService;
+  workspace: Pick<Workspace, 'projects' | 'open' | 'subscribe'>;
   version: string;
-  secretNames(environmentId: string): string[];
   onProblem?: (message: string) => void;
 }
 
@@ -60,12 +63,14 @@ function parse(text: string): Partial<Settings> {
   const data = JSON.parse(text) as Record<string, unknown> | null;
   if (data === null || typeof data !== 'object' || data['version'] !== 1)
     throw new Error('Unknown agent settings format.');
-  const { port, key, runEnvironments } = data;
+  const { port, key } = data;
+  const runsIn: Settings['runsIn'] = {};
+  for (const [projectId, ids] of Object.entries(data['runsIn'] ?? {}))
+    if (Array.isArray(ids))
+      runsIn[projectId] = ids.filter((id) => typeof id === 'string');
   return {
     enabled: data['enabled'] === true,
-    runEnvironments: Array.isArray(runEnvironments)
-      ? runEnvironments.filter((id) => typeof id === 'string')
-      : [],
+    runsIn,
     ...(Number.isInteger(port) && Number(port) >= 0 && Number(port) <= 65535
       ? { port: Number(port) }
       : {}),
@@ -84,7 +89,7 @@ export async function openAgentAccess(
 ): Promise<AgentAccess> {
   let settings: Settings = {
     enabled: false,
-    runEnvironments: [],
+    runsIn: {},
     port: defaultAgentPort,
     key: newKey(),
   };
@@ -125,6 +130,11 @@ export async function openAgentAccess(
     settings = next;
   }
 
+  const allowedIn = (projectId: string) =>
+    Object.hasOwn(settings.runsIn, projectId)
+      ? settings.runsIn[projectId]!
+      : [];
+
   async function stop() {
     const running = server;
     server = undefined;
@@ -135,13 +145,19 @@ export async function openAgentAccess(
     problem = undefined;
     try {
       server = await startAgentServer({
-        service: options.service,
+        projects: {
+          list: () => options.workspace.projects(),
+          async open(projectId) {
+            const { service, secrets } =
+              await options.workspace.open(projectId);
+            return { service, secretNames: (id) => secrets.names(id) };
+          },
+        },
         version: options.version,
-        secretNames: options.secretNames,
         port: settings.port,
         key: settings.key,
-        runsAllowed: (environmentId) =>
-          settings.runEnvironments.includes(environmentId),
+        runsAllowed: (projectId, environmentId) =>
+          allowedIn(projectId).includes(environmentId),
         onActivity: (item) => {
           activity = [item, ...activity].slice(0, maxActivity);
           emit({ type: 'agent.status', status: status() });
@@ -164,7 +180,7 @@ export async function openAgentAccess(
   function status(): AgentStatus {
     return {
       enabled: settings.enabled,
-      runEnvironments: settings.runEnvironments,
+      runsIn: settings.runsIn,
       ...(server === undefined ? {} : { url: server.url }),
       ...(problem === undefined ? {} : { problem }),
       activity,
@@ -184,28 +200,44 @@ export async function openAgentAccess(
     return result;
   }
 
-  function forgetEnvironments(gone: (id: string) => boolean) {
-    const kept = settings.runEnvironments.filter((id) => !gone(id));
-    if (kept.length < settings.runEnvironments.length)
-      save({ ...settings, runEnvironments: kept });
+  /** Keeps only the permissions that pass, if any would go. */
+  function keepRuns(
+    keep: (projectId: string, environmentId: string) => boolean,
+  ) {
+    const entries = Object.entries(settings.runsIn);
+    const kept = entries
+      .map(([id, ids]) => [id, ids.filter((item) => keep(id, item))] as const)
+      .filter(([, ids]) => ids.length > 0);
+    const count = (list: readonly (readonly [string, string[]])[]) =>
+      list.reduce((sum, [, ids]) => sum + ids.length, 0);
+    if (count(kept) < count(entries))
+      save({ ...settings, runsIn: Object.fromEntries(kept) });
   }
+  const projectIds = () =>
+    new Set(options.workspace.projects().map((item) => item.id));
 
-  // Permission ends with the environment, so a new one given the same ID
-  // does not inherit it.
-  const known = new Set(
-    (await options.service.environments.list()).map((item) => item.id),
-  );
-  forgetEnvironments((id) => !known.has(id));
-  const unsubscribe = options.service.subscribe((event) => {
-    if (
-      event.type !== 'definition.changed' ||
-      event.kind !== 'environment' ||
-      event.change !== 'deleted' ||
-      !settings.runEnvironments.includes(event.id)
-    )
-      return;
-    change(async () => forgetEnvironments((id) => id === event.id)).catch(
-      (error: unknown) => options.onProblem?.(message(error)),
+  // Permission ends with the environment or project it was given for, so a new
+  // environment with the same ID does not inherit it.
+  const known = projectIds();
+  keepRuns((projectId) => known.has(projectId));
+  const unsubscribe = options.workspace.subscribe((update) => {
+    let keep: Parameters<typeof keepRuns>[0];
+    if (update.type === 'projects.changed') {
+      const ids = projectIds();
+      keep = (projectId) => ids.has(projectId);
+    } else {
+      const { projectId, event } = update;
+      if (
+        event.type !== 'definition.changed' ||
+        event.kind !== 'environment' ||
+        event.change !== 'deleted'
+      )
+        return;
+      keep = (project, environment) =>
+        project !== projectId || environment !== event.id;
+    }
+    change(async () => keepRuns(keep)).catch((error: unknown) =>
+      options.onProblem?.(message(error)),
     );
   });
 
@@ -213,15 +245,19 @@ export async function openAgentAccess(
 
   return {
     status,
-    allowRuns: (environmentId, allowed) =>
+    allowRuns: (projectId, environmentId, allowed) =>
       change(async () => {
-        await options.service.environments.get(environmentId);
-        const others = settings.runEnvironments.filter(
+        const { service } = await options.workspace.open(projectId);
+        await service.environments.get(environmentId);
+        const others = allowedIn(projectId).filter(
           (id) => id !== environmentId,
         );
         save({
           ...settings,
-          runEnvironments: allowed ? [...others, environmentId] : others,
+          runsIn: {
+            ...settings.runsIn,
+            [projectId]: allowed ? [...others, environmentId] : others,
+          },
         });
       }),
     setEnabled: (enabled) =>

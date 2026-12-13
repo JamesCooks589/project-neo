@@ -1,6 +1,11 @@
 import { describe, expect, test } from '@jest/globals';
 import type { ValidationIssue } from '@project-neo/workflow-core';
-import { groupIssues, issueField, issueNode } from '../src/shared/issues';
+import {
+  groupIssues,
+  issueField,
+  issueNode,
+  issueText,
+} from '../src/shared/issues';
 import { example } from './helpers';
 
 const workflow = example().workflow;
@@ -11,6 +16,24 @@ const issue = (
 
 const index = (id: string) =>
   workflow.nodes.findIndex((node) => node.id === id);
+
+describe('issue text', () => {
+  test('says what to do, using the names on the board', () => {
+    const text = (code: string, message = 'Test') =>
+      issueText(issue(['workflow', 'nodes', 0, 'x'], { code, message }));
+    expect(text('MISSING_CONNECTION', 'Required port "false" is not…')).toBe(
+      'Choose what comes next when false.',
+    );
+    expect(text('MISSING_CONNECTION', 'Required port "pass" is not…')).toBe(
+      'Choose what comes next.',
+    );
+    expect(text('MISSING_INPUT', 'Required request input "jobId" has…')).toBe(
+      'Give a value for jobId.',
+    );
+    // Others keep the engine's words, and where the problem is.
+    expect(text('SOMETHING_ELSE')).toBe('Test (x)');
+  });
+});
 
 describe('issue placement', () => {
   test('uses the issue’s node when it exists', () => {

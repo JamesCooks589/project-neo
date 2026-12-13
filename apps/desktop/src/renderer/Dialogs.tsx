@@ -6,6 +6,7 @@ export function Dialog({
   submitLabel,
   danger = false,
   wide = false,
+  other,
   canSubmit = true,
   onSubmit,
   onCancel,
@@ -16,6 +17,8 @@ export function Dialog({
   danger?: boolean;
   /** For dialogs with lists, such as an import preview. */
   wide?: boolean;
+  /** Another way to go on, beside submitting and cancelling. */
+  other?: { label: string; onSelect(): void };
   canSubmit?: boolean;
   onSubmit(): Promise<void>;
   onCancel(): void;
@@ -57,6 +60,11 @@ export function Dialog({
           <button type="button" onClick={onCancel}>
             Cancel
           </button>
+          {other === undefined ? null : (
+            <button type="button" disabled={busy} onClick={other.onSelect}>
+              {other.label}
+            </button>
+          )}
           <button
             type="submit"
             className={danger ? 'danger' : 'primary'}
@@ -67,6 +75,43 @@ export function Dialog({
         </div>
       </form>
     </div>
+  );
+}
+
+/** Asks what to do with unsaved changes before moving on. */
+export function LeaveDialog({
+  name,
+  onSave,
+  onLeave,
+  onCancel,
+}: {
+  /** What has the changes. */
+  name: string;
+  /** Resolves to whether it was saved. Left out where saving is elsewhere. */
+  onSave?: (() => Promise<boolean>) | undefined;
+  /** Moves on, after saving or without it. */
+  onLeave(): void;
+  onCancel(): void;
+}) {
+  return (
+    <Dialog
+      title="Unsaved changes"
+      submitLabel={onSave === undefined ? 'Discard changes' : 'Save'}
+      danger={onSave === undefined}
+      {...(onSave === undefined
+        ? {}
+        : { other: { label: 'Discard changes', onSelect: onLeave } })}
+      onSubmit={async () => {
+        // A refused save explains itself where the changes are.
+        if (onSave === undefined || (await onSave())) onLeave();
+        else onCancel();
+      }}
+      onCancel={onCancel}
+    >
+      <p>
+        <strong>{name}</strong> has changes you haven’t saved.
+      </p>
+    </Dialog>
   );
 }
 

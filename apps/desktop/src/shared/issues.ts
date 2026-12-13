@@ -3,6 +3,7 @@ import type {
   Workflow,
   WorkflowGraph,
 } from '@project-neo/workflow-core';
+import { portLabel } from './describe';
 import { findNode } from './edit';
 
 /**
@@ -56,6 +57,51 @@ export function issueField(issue: ValidationIssue): string {
     )
       start = index + 2;
   return path.slice(start).join('.');
+}
+
+/** The names the engine quotes in a message, such as an input's. */
+function quoted(message: string) {
+  return /"([^"]+)"/.exec(message)?.[1];
+}
+
+/** What to fix, in the app's words; undefined for less common issues. */
+function plainText(issue: ValidationIssue): string | undefined {
+  switch (issue.code) {
+    case 'MISSING_CONNECTION': {
+      const label = portLabel(quoted(issue.message) ?? 'response');
+      return (
+        'Choose what comes next' +
+        (label === undefined ? '' : ' when ' + label) +
+        '.'
+      );
+    }
+    case 'MISSING_INPUT':
+      return (
+        'Give a value for ' + (quoted(issue.message) ?? 'each input') + '.'
+      );
+    case 'UNREACHABLE_NODE':
+      return 'Nothing leads to this step yet.';
+    case 'INVALID_TERMINAL':
+      return 'This has to lead on to another step, and finally to an End step (or Return, in a repeat).';
+    case 'UNKNOWN_REQUEST':
+      return 'Its saved request no longer exists. Choose another.';
+    case 'UNKNOWN_STEP_OUTPUT':
+      return 'It uses a step that no longer exists.';
+    case 'UNAVAILABLE_STEP_OUTPUT':
+      return 'It uses a step that may not have run by then.';
+    case 'UNDECLARED_ENVIRONMENT':
+      return 'It uses an environment value that the workflow does not list yet.';
+    default:
+      return undefined;
+  }
+}
+
+/** An issue as shown to people, saying where it is if the text does not. */
+export function issueText(issue: ValidationIssue): string {
+  const plain = plainText(issue);
+  if (plain !== undefined) return plain;
+  const field = issueField(issue);
+  return issue.message + (field === '' ? '' : ' (' + field + ')');
 }
 
 export interface GroupedIssues {

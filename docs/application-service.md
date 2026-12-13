@@ -1,6 +1,6 @@
 # Application service
 
-packages/app-service is the layer between any client (the planned desktop UI,
+packages/app-service is the layer between any client (the desktop app,
 the MCP server, tests) and the workflow engine. Clients don't call the
 engine or storage directly. They use one service, so all of them follow the
 same rules and see each other's changes.
@@ -35,7 +35,7 @@ const record = await run.done;
 | Area         | Operations                                                                 |
 | ------------ | -------------------------------------------------------------------------- |
 | requests     | list, get, create, update, delete, plus check and send                     |
-| workflows    | the same, plus validate and check                                          |
+| workflows    | the same, plus validate, check, arrangements and arrange                   |
 | environments | the same, plus check; named sets of non-secret values                      |
 | runs         | start, cancel, active, list (newest first), get                            |
 | bundles      | importBundle, previewImport, exportBundle                                  |
@@ -54,6 +54,10 @@ const record = await run.done;
   workflow requires it to be valid (NOT_RUNNABLE otherwise, with the issues
   attached). requests.check applies the bundle's request rules to one
   request on its own, and environments.check the environment schema.
+- **Arrangements:** Where people have put a workflow's steps on the board, and
+  how wide they are, is stored beside the workflow, not in it. Arranging makes
+  no new revision, never affects a run and is not exported. Deleting the
+  workflow deletes it.
 - **Trying a request:** requests.send sends a saved request, or an unsaved
   definition, once against an environment, with optional input values. It
   uses the same preparation, timeout and redaction as a workflow step, but
@@ -111,9 +115,12 @@ worker), never a renderer. Live run
 events are streamed to subscribers, not stored incrementally; the stored report
 contains the complete ordered event list.
 
+The desktop app opens one store and one service for each project, so nothing
+here knows about projects.
+
 The service assumes it is the only writer to its store. The MCP server in
 packages/mcp-server therefore runs inside the desktop app and calls the same
-service, rather than opening the database itself. It imports with
+services, rather than opening the databases itself. It imports with
 checkRevisions, which refuses to replace a definition unless the bundle
 carries its current revision, so an agent cannot overwrite an edit it has
 not read.

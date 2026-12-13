@@ -11,6 +11,7 @@ import {
   type AppService,
   createMemoryStore,
   openAppService,
+  ServiceError,
 } from '@project-neo/app-service';
 import {
   type HttpTransport,
@@ -86,12 +87,21 @@ async function start(
   overrides: Partial<AgentServerOptions> & { http?: HttpTransport } = {},
 ) {
   const { http = jobTransport(), ...options } = overrides;
-  const service: AppService = await openAppService({
-    store: createMemoryStore(),
-    http,
-    resolveSecret: async () => 'hunter2-secret-value',
-  });
-  cleanup.push(() => service.close());
+  const openService = async () => {
+    const opened: AppService = await openAppService({
+      store: createMemoryStore(),
+      http,
+      resolveSecret: async () => 'hunter2-secret-value',
+    });
+    cleanup.push(() => opened.close());
+    return opened;
+  };
+  const service = await openService();
+  const other = await openService();
+  const services = new Map([
+    ['shop', service],
+    ['blog', other],
+  ]);
   await service.environments.create({
     id: 'local',
     name: 'Local',
@@ -100,18 +110,28 @@ async function start(
   const activity: AgentActivity[] = [];
   const saved: AgentSave[] = [];
   const server: AgentServer = await startAgentServer({
-    service,
+    projects: {
+      list: () => [
+        { id: 'shop', name: 'Shop API' },
+        { id: 'blog', name: 'Blog API' },
+      ],
+      async open(id) {
+        const opened = services.get(id);
+        if (opened === undefined)
+          throw new ServiceError('NOT_FOUND', 'No project has ID ' + id + '.');
+        return { service: opened, secretNames: () => ['api_token'] };
+      },
+    },
     version: '0.1.0',
     port: 0,
     key,
-    secretNames: () => ['api_token'],
     runsAllowed: () => true,
     onActivity: (item) => activity.push(item),
     onSaved: (item) => saved.push(item),
     ...options,
   });
   cleanup.push(() => server.close());
-  return { service, server, activity, saved };
+  return { service, other, server, activity, saved };
 }
 
 async function connect(server: AgentServer, sentKey = key) {
@@ -123,7 +143,10 @@ async function connect(server: AgentServer, sentKey = key) {
     }),
   );
   const raw = async (name: string, args: Record<string, unknown> = {}) => {
-    const result = await client.callTool({ name, arguments: args });
+    const result = await client.callTool({
+      name,
+      arguments: { projectId: 'shop', ...args },
+    });
     const first = (result.content as { type: string; text: string }[])[0]!;
     return { failed: result.isError === true, text: first.text };
   };
@@ -235,8 +258,9 @@ describe('writing flows', () => {
       'check_flow',
       'get_flow',
       'get_flow_format',
+      'get_project',
       'get_run',
-      'get_workspace',
+      'list_projects',
       'list_runs',
       'run_flow',
       'save_flow',
@@ -268,6 +292,7 @@ describe('writing flows', () => {
     });
     expect(saved).toEqual([
       {
+        projectId: 'shop',
         workflowId: 'wf_order_is_paid',
         name: exampleFlow.workflow.name,
         change: 'created',
@@ -382,12 +407,39 @@ describe('writing flows', () => {
   });
 });
 
+describe('projects', () => {
+  test('are listed, and keep their flows apart', async () => {
+    const { server, service, other, saved, activity } = await start();
+    const { call, raw } = await connect(server);
+    expect(await call('list_projects')).toEqual({
+      projects: [
+        { id: 'shop', name: 'Shop API' },
+        { id: 'blog', name: 'Blog API' },
+      ],
+    });
+    await call('save_flow', { projectId: 'blog', flow: exampleFlow });
+    expect(await service.workflows.list()).toEqual([]);
+    expect(await other.workflows.list()).toHaveLength(1);
+    expect(saved).toMatchObject([{ projectId: 'blog' }]);
+    expect(activity.at(-1)).toMatchObject({ projectId: 'blog' });
+
+    // The same IDs can be used in another project without replacing anything.
+    await call('save_flow', { flow: exampleFlow });
+    expect(await call('get_project', { projectId: 'blog' })).toMatchObject({
+      project: { name: 'Blog API' },
+      flows: [{ id: 'wf_order_is_paid' }],
+    });
+    const missing = await raw('get_project', { projectId: 'none' });
+    expect(JSON.parse(missing.text).code).toBe('NOT_FOUND');
+  });
+});
+
 describe('what agents can see', () => {
   test('names of environment values and secrets, not their values', async () => {
     const { server, service } = await start();
     const { call, raw } = await connect(server);
     await service.importBundle(jobFlow());
-    expect(await call('get_workspace')).toMatchObject({
+    expect(await call('get_project')).toMatchObject({
       flows: [{ id: 'wf_job_polling', revision: 1 }],
       environments: [
         {
@@ -398,7 +450,7 @@ describe('what agents can see', () => {
         },
       ],
     });
-    expect((await raw('get_workspace')).text).not.toContain('private-host');
+    expect((await raw('get_project')).text).not.toContain('private-host');
   });
 
   test('says when something does not exist', async () => {
@@ -422,7 +474,8 @@ describe('running flows', () => {
   test('is refused until the user allows it there, and again once they stop', async () => {
     let allowed = false;
     const { server, service } = await start({
-      runsAllowed: (id) => id === 'local' && allowed,
+      runsAllowed: (project, id) =>
+        project === 'shop' && id === 'local' && allowed,
     });
     const { call, raw } = await connect(server);
     await service.importBundle(jobFlow());
@@ -445,7 +498,7 @@ describe('running flows', () => {
       failed: true,
       text: expect.stringContaining('run flows in Live'),
     });
-    expect((await call('get_workspace'))['environments']).toMatchObject([
+    expect((await call('get_project'))['environments']).toMatchObject([
       { id: 'live', runsAllowed: false },
       { id: 'local', runsAllowed: true },
     ]);

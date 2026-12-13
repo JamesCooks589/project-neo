@@ -1,8 +1,9 @@
 import type { AgentActivity } from '@project-neo/mcp-server';
 
 const done: Record<string, string> = {
-  get_flow_format: 'Read how to write flows',
-  get_workspace: 'Looked at the workspace',
+  get_flow_format: 'Read how to write workflows',
+  list_projects: 'Listed the projects',
+  get_project: 'Looked at',
   get_flow: 'Read',
   check_flow: 'Checked',
   save_flow: 'Saved',
@@ -11,6 +12,7 @@ const done: Record<string, string> = {
   get_run: 'Read run',
 };
 const failed: Record<string, string> = {
+  get_project: 'Could not look at',
   get_flow: 'Could not read',
   check_flow: 'Found issues in',
   save_flow: 'Could not save',

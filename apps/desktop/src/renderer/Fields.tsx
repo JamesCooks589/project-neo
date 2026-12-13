@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ValidationIssue } from '@project-neo/workflow-core';
-import { issueField } from '../shared/issues';
+import { issueText } from '../shared/issues';
 import { CodeEditor } from './CodeEditor';
 
 function same(a: unknown, b: unknown) {
@@ -167,15 +167,7 @@ export function IssueList({ issues }: { issues: ValidationIssue[] }) {
   return (
     <ul className="issue-list" data-testid="inspector-issues">
       {issues.map((issue, index) => (
-        <li key={index}>
-          {issue.message}
-          {issueField(issue) === '' ? null : (
-            <>
-              {' '}
-              <code>{issueField(issue)}</code>
-            </>
-          )}
-        </li>
+        <li key={index}>{issueText(issue)}</li>
       ))}
     </ul>
   );

@@ -24,7 +24,8 @@ A notice appears when the agent saves a workflow, with **Show it** to open it.
 | Tool            | Does                                                                    |
 | --------------- | ----------------------------------------------------------------------- |
 | get_flow_format | Explains how to write a workflow, with an example.                      |
-| get_workspace   | Lists workflows, requests and environments.                             |
+| list_projects   | Lists your projects.                                                    |
+| get_project     | Lists a project's workflows, requests and environments.                 |
 | get_flow        | Reads one workflow, its requests and any issues.                        |
 | check_flow      | Checks a workflow without saving it, and lists any issues.              |
 | save_flow       | Adds or changes a workflow and its requests.                            |
@@ -32,7 +33,10 @@ A notice appears when the agent saves a workflow, with **Show it** to open it.
 | list_runs       | Lists recent runs and whether you or an agent started each.             |
 | get_run         | Shows what each step sent, received and decided, with secrets redacted. |
 
-The tools say flow for workflow, because it is the shorter everyday word.
+The tools say flow for workflow, because it is the shorter everyday word. All
+but the first two need a project ID from list_projects. If you have several
+projects, tell the agent which one to use.
+
 Agents cannot delete anything or change environments. To change a saved
 workflow, an agent must have read its latest revision, so it cannot silently
 overwrite your edits.
@@ -43,9 +47,10 @@ show on the board, and you can edit them like anything else.
 ## Let agents run workflows
 
 Agents can't run anything until you tick an environment under **Let agents run
-flows in**. Each environment is allowed separately, so an agent can run
-against your local API while anything live stays off. get_workspace tells the
-agent where it may run. Deleting an environment ends its permission.
+workflows in** your project. Each environment of each project is allowed
+separately, so an agent can run against your local API while anything live
+stays off. get_project tells the agent where it may run. Deleting an
+environment or project ends its permission.
 
 Runs an agent started say **by an agent** in the history.
 
@@ -57,6 +62,8 @@ Runs an agent started say **by an agent** in the history.
   date, so agents stay connected when you restart the app. **Replace key** shuts
   out every agent until you connect it again; use it if anyone else may have
   seen the key.
+- Agents that connect can read and change workflows and requests in every
+  project, not only the one on screen.
 - Agents see the names of secrets and environment values, never what they are
   set to. They can read anything typed into a request as plain text, so keep
   tokens and passwords in secrets.
@@ -73,3 +80,5 @@ Runs an agent started say **by an agent** in the history.
   program, or change port in agents.json in the app's user data folder while
   the app is closed, and then copy the connection details again.
 - A 401 error means the key has changed. Copy the details again.
+- If an agent asks for a tool that does not exist, such as get_workspace, it
+  has an old list of tools. Start a new session in the agent.

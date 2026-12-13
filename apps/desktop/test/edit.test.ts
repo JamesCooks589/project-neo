@@ -11,12 +11,15 @@ import {
   canRemove,
   connect,
   connectionTargets,
+  defaultPlace,
   disconnect,
   findNode,
+  insertNode,
   newWorkflow,
   outputPorts,
   removeNode,
   setEntry,
+  typesAt,
   updateNode,
 } from '../src/shared/edit';
 import { example } from './helpers';
@@ -75,6 +78,66 @@ describe('editing steps', () => {
     expect(found?.ownerId).toBe('wait_for_job');
     expect(addNode(workflow, 'end', requests, 'poll_request')).toBeUndefined();
     expect(addNode(workflow, 'end', requests, 'missing')).toBeUndefined();
+  });
+
+  test('puts a step at the start, after an output and along a connection', () => {
+    const empty = newWorkflow('Smoke', []);
+    const start = { startOf: undefined };
+    // An end step ahead of the rest would cut it off.
+    expect(typesAt(empty, start)).not.toContain('end');
+    expect(insertNode(empty, 'end', start)).toBeUndefined();
+
+    const first = insertNode(empty, 'request', start, requests[0])!;
+    expect(first.workflow.entryNodeId).toBe(first.nodeId);
+    expect(first.workflow.edges).toEqual([
+      { from: first.nodeId, port: 'response', to: 'passed' },
+    ]);
+    expect(findNode(first.workflow, first.nodeId)?.node).toMatchObject({
+      name: requests[0]!.name,
+      requestRef: { id: requests[0]!.id },
+    });
+
+    const between = { from: first.nodeId, port: 'response' };
+    const check = insertNode(first.workflow, 'condition', between)!;
+    expect(check.workflow.edges).toEqual([
+      { from: first.nodeId, port: 'response', to: 'condition_1' },
+      { from: 'condition_1', port: 'true', to: 'passed' },
+    ]);
+    const open = { from: 'condition_1', port: 'false' };
+    expect(typesAt(check.workflow, open)).toContain('end');
+    const done = insertNode(check.workflow, 'end', open)!;
+    expect(done.workflow.edges.at(-1)).toEqual({ ...open, to: 'end_1' });
+    expect(empty.nodes).toHaveLength(1);
+
+    // Inside a repeat, at its start.
+    const inner = insertNode(workflow, 'assert', { startOf: 'wait_for_job' })!;
+    const found = findNode(inner.workflow, inner.nodeId)!;
+    expect(found.ownerId).toBe('wait_for_job');
+    expect(found.graph.entryNodeId).toBe(inner.nodeId);
+    expect(valid(inner.workflow).ok).toBe(true);
+
+    for (const place of [
+      { from: 'gone', port: 'true' },
+      { from: 'create_job', port: 'true' },
+      { startOf: 'create_job' },
+    ])
+      expect(insertNode(workflow, 'assert', place)).toBeUndefined();
+  });
+
+  test('finds somewhere sensible to add a step without being told', () => {
+    const at = (id?: string) => defaultPlace(workflow, id);
+    expect(at()).toEqual({ startOf: undefined });
+    expect(at('create_job')).toEqual({ from: 'create_job', port: 'response' });
+    // Nothing can follow an end step, so ahead of it.
+    expect(at('passed')).toEqual({ from: 'result_valid', port: 'pass' });
+    expect(defaultPlace(newWorkflow('New', []), 'passed')).toEqual({
+      startOf: undefined,
+    });
+    const loose = disconnect(workflow, 'job_accepted', 'false')!;
+    expect(defaultPlace(loose, undefined)).toEqual({
+      from: 'job_accepted',
+      port: 'false',
+    });
   });
 
   test('new steps get placeholder settings and unique IDs', () => {

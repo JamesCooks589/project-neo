@@ -5,7 +5,7 @@ import type {
   RuntimeIssue,
   Workflow,
 } from '@project-neo/workflow-core';
-import type { Environment } from './definitions';
+import type { Arrangement, Environment } from './definitions';
 
 /** Stored run lifecycle. interrupted marks a run the process stopped mid-way. */
 export type RunRecordStatus = RunStatus | 'running' | 'interrupted';
@@ -33,9 +33,17 @@ export interface RunRecord extends RunSummary {
 
 export interface RunQuery {
   workflowId?: string;
+  environmentId?: string;
   status?: RunRecordStatus;
   /** Newest first. Omit for all matching runs. */
   limit?: number;
+}
+
+/** Arrangements by workflow ID. */
+export interface ArrangementStore {
+  list(): Promise<Record<string, Arrangement>>;
+  put(workflowId: string, arrangement: Arrangement): Promise<void>;
+  delete(workflowId: string): Promise<void>;
 }
 
 export interface Collection<T extends { id: string }> {
@@ -54,6 +62,7 @@ export interface WorkspaceStore {
   requests: Collection<RequestDefinition>;
   workflows: Collection<Workflow>;
   environments: Collection<Environment>;
+  arrangements: ArrangementStore;
   runs: {
     get(runId: string): Promise<RunRecord | undefined>;
     list(query?: RunQuery): Promise<RunSummary[]>;
@@ -107,6 +116,7 @@ export function createMemoryStore(): WorkspaceStore {
     requests: new Map<string, RequestDefinition>(),
     workflows: new Map<string, Workflow>(),
     environments: new Map<string, Environment>(),
+    arrangements: new Map<string, Arrangement>(),
     runs: new Map<string, RunRecord>(),
     // Insertion order breaks start-time ties, like SQLite's rowid.
     added: new Map<string, number>(),
@@ -117,6 +127,17 @@ export function createMemoryStore(): WorkspaceStore {
     requests: collection(state.requests),
     workflows: collection(state.workflows),
     environments: collection(state.environments),
+    arrangements: {
+      async list() {
+        return structuredClone(Object.fromEntries(state.arrangements));
+      },
+      async put(workflowId, arrangement) {
+        state.arrangements.set(workflowId, structuredClone(arrangement));
+      },
+      async delete(workflowId) {
+        state.arrangements.delete(workflowId);
+      },
+    },
     runs: {
       async get(runId) {
         const record = runs.get(runId);
@@ -128,6 +149,8 @@ export function createMemoryStore(): WorkspaceStore {
             (run) =>
               (query.workflowId === undefined ||
                 run.workflowId === query.workflowId) &&
+              (query.environmentId === undefined ||
+                run.environmentId === query.environmentId) &&
               (query.status === undefined || run.status === query.status),
           )
           .sort(
