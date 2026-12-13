@@ -167,7 +167,7 @@ export async function resolveValue(
       if (value === undefined || value === '')
         throw executionError(
           'MISSING_SECRET',
-          'Secret reference "' + spec.name + '" could not be resolved.',
+          'The secret "' + spec.name + '" is not set in this environment.',
           path,
         );
       return value;

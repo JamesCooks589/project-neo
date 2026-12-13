@@ -12,6 +12,32 @@ export interface TransportOptions {
   maxPreviewBytes?: number;
 }
 
+const closed =
+  'The API closed the connection before it finished replying. It may have restarted or crashed; its own log should say.';
+const unanswered =
+  'The API did not accept a connection in time. Check that it is running and that the address is right.';
+/** What went wrong with the connection, as far as its error code tells. */
+const connectionProblems: Record<string, string> = {
+  ECONNRESET: closed,
+  EPIPE: closed,
+  UND_ERR_SOCKET: closed,
+  ECONNREFUSED:
+    'Nothing is running at that address. Check that the API is started and that the address is right.',
+  ENOTFOUND: 'No server has that address. Check it for typing mistakes.',
+  EAI_AGAIN: 'The address could not be looked up. Check your connection.',
+  ETIMEDOUT: unanswered,
+  UND_ERR_CONNECT_TIMEOUT: unanswered,
+};
+
+/** Trying several addresses at once can wrap their errors in another. */
+function connectionCode(error: unknown): string | undefined {
+  if (error === null || typeof error !== 'object') return undefined;
+  if ('code' in error && typeof error.code === 'string') return error.code;
+  return 'errors' in error && Array.isArray(error.errors)
+    ? connectionCode(error.errors[0])
+    : undefined;
+}
+
 /** Raw, bounded responses; HTTP error status codes are ordinary responses. */
 export function createUndiciTransport(
   options: TransportOptions = {},
@@ -111,9 +137,15 @@ export function createUndiciTransport(
       } catch (error) {
         if (signal.aborted) throw signal.reason;
         if (error instanceof Error && 'issue' in error) throw error;
+        const code = connectionCode(error);
         throw executionError(
           'TRANSPORT_ERROR',
-          error instanceof Error ? error.message : 'HTTP transport failed.',
+          (code === undefined ? undefined : connectionProblems[code]) ??
+            (error instanceof Error && error.message !== ''
+              ? error.message
+              : 'The request could not be sent.'),
+          [],
+          code === undefined ? undefined : { code },
         );
       }
     },

@@ -144,6 +144,14 @@ describe('agent access', () => {
         },
       },
     });
+    expect(access.setupText('gemini')).toBe(
+      text.replace('claude mcp', 'gemini mcp'),
+    );
+    expect(access.setupText('codex')).toBe(
+      '[mcp_servers.project-neo]\n' +
+        `url = "${url}"\n` +
+        `http_headers = { Authorization = "Bearer ${key}" }\n`,
+    );
     expect(await ask(access, url!, text)).toBe(200);
     await access.allowRuns('shop', 'local', true);
     await access.close();

@@ -1,9 +1,10 @@
 import type { RunRecord, RunSummary } from '@project-neo/app-service';
-import type {
-  JsonValue,
-  RequestDefinition,
-  ValidationIssue,
-  Workflow,
+import {
+  describeProblem,
+  type JsonValue,
+  type RequestDefinition,
+  type ValidationIssue,
+  type Workflow,
 } from '@project-neo/workflow-core';
 import { nodeKindLabels, nodeTitle } from '../shared/describe';
 import { findNode } from '../shared/edit';
@@ -28,7 +29,9 @@ export function byAgent(run: RunSummary) {
 export type PanelTab = 'workflow' | 'run' | 'history';
 export type StepTab = 'settings' | 'result';
 
-function when(iso: string) {
+/** The time, with the date unless it was today. */
+export function when(iso: string | undefined) {
+  if (iso === undefined) return 'earlier';
   const date = new Date(iso);
   return date.toDateString() === new Date().toDateString()
     ? date.toLocaleTimeString()
@@ -66,6 +69,9 @@ function History({
               {elapsed(run.startedAt, run.finishedAt)}
               {byAgent(run)}
             </span>
+            {run.problem === undefined ? null : (
+              <small title={run.problem}>{run.problem}</small>
+            )}
           </button>
         </li>
       ))}
@@ -220,7 +226,12 @@ export function SidePanel({
       </aside>
     );
 
-  const problem = record?.report?.error ?? record?.error;
+  // Runs from before this was stored can still be explained.
+  const problem =
+    record?.problem ??
+    (record?.report === undefined
+      ? record?.error?.message
+      : describeProblem(record.report));
   const edgeExists =
     selectedEdge !== undefined &&
     findNode(workflow, selectedEdge.from)?.graph.edges.some(
@@ -266,7 +277,7 @@ export function SidePanel({
           <>
             {problem === undefined ? null : (
               <p className="problem send-section" data-testid="run-problem">
-                {problem.message}
+                {problem}
               </p>
             )}
             <RunSteps view={view} nameOf={nameOf} onPick={onPickStepRun} />

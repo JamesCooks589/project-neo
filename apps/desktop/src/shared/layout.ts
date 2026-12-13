@@ -54,6 +54,70 @@ export interface LaidOutNode {
   node: WorkflowNode;
 }
 
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Where a step is on the board itself, wherever its repeat is. */
+export function boxOf(layout: { nodes: LaidOutNode[] }, id: string) {
+  const node = layout.nodes.find((item) => item.id === id);
+  if (node === undefined) return undefined;
+  const box: Box = {
+    x: node.x,
+    y: node.y,
+    width: node.width,
+    height: node.height,
+  };
+  let parent = node.parentId;
+  while (parent !== undefined) {
+    const owner = layout.nodes.find((item) => item.id === parent);
+    if (owner === undefined) break;
+    box.x += owner.x;
+    box.y += owner.y;
+    parent = owner.parentId;
+  }
+  return box;
+}
+
+export interface View {
+  x: number;
+  y: number;
+  zoom: number;
+}
+const viewMargin = 36;
+/** Below this, seeing everything at once means being able to read nothing. */
+const smallestReadable = 0.55;
+const comfortable = 0.85;
+
+/**
+ * How a workflow is first shown: all of it when that can be read, and else
+ * from its start, as wide as fits, to be scrolled through.
+ */
+export function openingView(
+  bounds: Box,
+  pane: { width: number; height: number },
+  largest: number,
+): View & { whole: boolean } {
+  const across = (pane.width - 2 * viewMargin) / bounds.width;
+  const down = (pane.height - 2 * viewMargin) / bounds.height;
+  const all = Math.max(0.2, Math.min(across, down, largest));
+  const whole = all >= smallestReadable;
+  const zoom = whole ? all : Math.max(all, Math.min(across, comfortable));
+  // A workflow that is too wide rather than too long still fits in height.
+  const centred = whole || zoom === all;
+  return {
+    zoom,
+    whole,
+    x: pane.width / 2 - (bounds.x + bounds.width / 2) * zoom,
+    y: centred
+      ? pane.height / 2 - (bounds.y + bounds.height / 2) * zoom
+      : viewMargin - bounds.y * zoom,
+  };
+}
+
 export interface LaidOutEdge {
   id: string;
   source: string;

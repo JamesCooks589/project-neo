@@ -278,18 +278,28 @@ export async function openAgentAccess(
       if (server === undefined)
         throw new Error('Turn on access for AI agents first.');
       const authorization = 'Bearer ' + settings.key;
-      return kind === 'claude-code'
-        ? 'claude mcp add --scope user --transport http project-neo ' +
-            server.url +
-            ' --header "Authorization: ' +
-            authorization +
-            '"'
-        : JSON.stringify(
+      const { url } = server;
+      switch (kind) {
+        case 'claude-code':
+          return `claude mcp add --scope user --transport http project-neo ${url} --header "Authorization: ${authorization}"`;
+        case 'gemini':
+          return `gemini mcp add --scope user --transport http project-neo ${url} --header "Authorization: ${authorization}"`;
+        case 'codex':
+          // Its command takes a key only through an environment variable, so
+          // this goes into config.toml. JSON strings are valid TOML strings.
+          return [
+            '[mcp_servers.project-neo]',
+            'url = ' + JSON.stringify(url),
+            `http_headers = { Authorization = ${JSON.stringify(authorization)} }`,
+            '',
+          ].join('\n');
+        case 'json':
+          return JSON.stringify(
             {
               mcpServers: {
                 'project-neo': {
                   type: 'http',
-                  url: server.url,
+                  url,
                   headers: { Authorization: authorization },
                 },
               },
@@ -297,6 +307,7 @@ export async function openAgentAccess(
             null,
             2,
           );
+      }
     },
     subscribe(listener) {
       listeners.add(listener);

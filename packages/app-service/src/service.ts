@@ -14,6 +14,7 @@ import {
   validateRequestDefinition,
   validateWorkflowBundle,
   bundleReferences,
+  describeProblem,
   type BundleReference,
   type Workflow,
   type WorkflowBundle,
@@ -637,18 +638,22 @@ export async function openAppService(
                   : { sleep: options.sleep }),
                 onEvent: (event) => emit({ type: 'run.event', runId, event }),
               });
+              const problem = describeProblem(report);
               record = {
                 ...summary,
                 status: report.status,
                 finishedAt: report.finishedAt,
+                ...(problem === undefined ? {} : { problem }),
                 report,
               };
             } catch (error) {
+              const issue = errorIssue(error);
               record = {
                 ...summary,
                 status: 'errored',
                 finishedAt: new Date().toISOString(),
-                error: errorIssue(error),
+                problem: issue.message,
+                error: issue,
               };
             }
             try {

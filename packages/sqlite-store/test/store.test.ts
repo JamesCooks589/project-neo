@@ -111,6 +111,7 @@ describe.each([
       const finished = run('r1', '2026-11-01T10:00:00.000Z', {
         status: 'failed',
         finishedAt: '2026-11-01T10:00:01.000Z',
+        problem: 'Why it failed',
         error: { code: 'X', message: 'details kept', details: { a: [1] } },
       });
       await store.runs.put(finished);
@@ -127,6 +128,7 @@ describe.each([
         status: 'failed',
         startedAt: '2026-11-01T10:00:00.000Z',
         finishedAt: '2026-11-01T10:00:01.000Z',
+        problem: 'Why it failed',
       });
       expect(all[0]).toMatchObject({
         environmentId: 'local',
@@ -218,7 +220,7 @@ describe('sqlite store files', () => {
     try {
       expect(
         raw.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get(),
-      ).toEqual({ n: 3 });
+      ).toEqual({ n: 4 });
       expect(raw.prepare('PRAGMA journal_mode').get()).toEqual({
         journal_mode: 'wal',
       });

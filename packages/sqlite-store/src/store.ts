@@ -93,6 +93,7 @@ function summaryFrom(row: typeof runs.$inferSelect): RunSummary {
     status: row.status as RunSummary['status'],
     startedAt: row.startedAt,
     ...(row.finishedAt === null ? {} : { finishedAt: row.finishedAt }),
+    ...(row.problem === null ? {} : { problem: row.problem }),
   };
 }
 
@@ -195,6 +196,7 @@ export async function openSqliteStore(path: string): Promise<SqliteStore> {
             status: record.status,
             startedAt: record.startedAt,
             finishedAt: record.finishedAt ?? null,
+            problem: record.problem ?? null,
             record,
           };
           const { runId: _key, ...changes } = row;

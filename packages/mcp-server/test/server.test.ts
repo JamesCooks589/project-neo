@@ -14,6 +14,7 @@ import {
   ServiceError,
 } from '@project-neo/app-service';
 import {
+  executionError,
   type HttpTransport,
   validateWorkflowBundle,
 } from '@project-neo/workflow-core';
@@ -84,9 +85,16 @@ function jobTransport(hold?: Promise<void>): HttpTransport {
 }
 
 async function start(
-  overrides: Partial<AgentServerOptions> & { http?: HttpTransport } = {},
+  overrides: Partial<AgentServerOptions> & {
+    http?: HttpTransport;
+    secretNames?: string[];
+  } = {},
 ) {
-  const { http = jobTransport(), ...options } = overrides;
+  const {
+    http = jobTransport(),
+    secretNames = ['api_token'],
+    ...options
+  } = overrides;
   const openService = async () => {
     const opened: AppService = await openAppService({
       store: createMemoryStore(),
@@ -119,7 +127,7 @@ async function start(
         const opened = services.get(id);
         if (opened === undefined)
           throw new ServiceError('NOT_FOUND', 'No project has ID ' + id + '.');
-        return { service: opened, secretNames: () => ['api_token'] };
+        return { service: opened, secretNames: () => secretNames };
       },
     },
     version: '0.1.0',
@@ -553,6 +561,85 @@ describe('running flows', () => {
     });
     expect(step.text).not.toContain('hunter2');
     expect(step.text).not.toContain('"data"');
+  });
+
+  test('says what a flow still needs, and sends nothing without it', async () => {
+    const secretNames: string[] = [];
+    const { server, service } = await start({ secretNames });
+    const { call, raw } = await connect(server);
+    const flow = jobFlow();
+    flow.requests[0]!['auth'] = {
+      kind: 'bearer',
+      token: { kind: 'secret', name: 'session' },
+    };
+    await service.importBundle(flow);
+    await service.environments.create({ id: 'bare', name: 'Bare', values: {} });
+    expect(await call('get_flow', { flowId: 'wf_job_polling' })).toMatchObject({
+      issues: [],
+      needs: {
+        environmentValues: [{ name: 'baseUrl', setInEnvironments: ['local'] }],
+        secrets: [{ name: 'session', setInEnvironments: [] }],
+      },
+    });
+    const run = (environmentId: string) =>
+      raw('run_flow', { flowId: 'wf_job_polling', environmentId });
+    expect(await run('local')).toEqual({
+      failed: true,
+      text: expect.stringMatching(
+        /^Nothing was sent.*Local.*secrets: session\./,
+      ),
+    });
+    expect((await run('bare')).text).toContain(
+      'secrets: session; environment values: baseUrl',
+    );
+    expect(await service.runs.list()).toEqual([]);
+
+    secretNames.push('session');
+    expect((await run('local')).failed).toBe(false);
+  });
+
+  test('keeps the error of a step readable beside a large body', async () => {
+    const document = { lines: 'x'.repeat(60_000), total: 12 };
+    const { server, service } = await start({
+      http: {
+        execute: () =>
+          Promise.reject(executionError('TRANSPORT_ERROR', 'cut off')),
+      },
+    });
+    const { call } = await connect(server);
+    const flow = jobFlow();
+    flow.requests[0]!['body'] = {
+      kind: 'json',
+      value: { kind: 'literal', value: document },
+    };
+    await service.importBundle(flow);
+    const run = await call('run_flow', {
+      flowId: 'wf_job_polling',
+      environmentId: 'local',
+    });
+    expect(run).toMatchObject({
+      status: 'errored',
+      problem: 'Create job: cut off',
+    });
+    expect((await call('list_runs'))['runs']).toMatchObject([
+      { problem: 'Create job: cut off' },
+    ]);
+    const { shown } = await call('get_run', {
+      runId: run['runId'],
+      stepId: 'create_job',
+    });
+    expect(shown).toMatchObject([
+      {
+        status: 'errored',
+        durationMs: expect.any(Number),
+        error: { code: 'TRANSPORT_ERROR', message: 'cut off' },
+        inputs: {
+          request: { method: 'POST', url: 'http://private-host.test/jobs' },
+        },
+      },
+    ]);
+    expect(shown[0].inputs.request.body).toMatch(/… \(\d+ more\)$/);
+    expect(JSON.stringify(shown).length).toBeLessThan(10_000);
   });
 
   test('takes inputs, and reports assertions and missing values', async () => {

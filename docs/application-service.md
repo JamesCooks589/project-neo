@@ -79,6 +79,10 @@ const record = await run.done;
   starts and replaced by the complete redacted report when it finishes. Run
   history keeps the workflow revision and environment ID used, and whether the
   user or an agent started the run when the host says so.
+- **Why a run did not pass:** Run summaries have a one-line problem, made from
+  the redacted report by workflow-core's describeProblem. It is stored with the
+  run, so a list of runs can show it without reading whole reports. Runs from
+  before this have none.
 - **Interrupted runs:** Opening the service marks runs still stored as running
   (left by a process that stopped) as interrupted, with RUN_INTERRUPTED.
 - **Secrets:** Secret values are never stored. The resolver receives the secret

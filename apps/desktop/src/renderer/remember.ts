@@ -1,5 +1,5 @@
 /** What was open last, so the app comes back where it was left. */
-type Key = 'project' | `environment:${string}` | `workflow:${string}`;
+type Key = 'project' | 'agent' | `environment:${string}` | `workflow:${string}`;
 
 export function recall(key: Key): string | undefined {
   try {

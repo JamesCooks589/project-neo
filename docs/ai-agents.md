@@ -8,9 +8,16 @@ together, and it appears in the app for you to look at, change and run.
 ## Connect an agent
 
 1. Open **AI agents** in the app and turn on **Let agents connect**.
-2. Press **Copy Claude Code command** and run it in a terminal. For another
-   MCP client that supports HTTP, use **Copy settings as JSON** instead.
+2. Choose your agent, press the copy button and follow the steps shown:
+   - **Claude Code** and **Gemini CLI:** run the copied command in a terminal.
+   - **Codex:** paste the copied settings at the end of .codex/config.toml in
+     your user folder, or over an earlier project-neo section.
+   - **Another agent:** use the JSON with any MCP client that supports HTTP and
+     runs on this computer. Some name the settings differently.
 3. Keep Project Neo open, and start a new session in your agent.
+
+Websites such as ChatGPT cannot connect, because the server can only be reached
+from your own computer.
 
 Then ask for what you want to see, for example:
 
@@ -50,7 +57,8 @@ Agents can't run anything until you tick an environment under **Let agents run
 workflows in** your project. Each environment of each project is allowed
 separately, so an agent can run against your local API while anything live
 stays off. get_project tells the agent where it may run. Deleting an
-environment or project ends its permission.
+environment or project ends its permission. A run is also refused, with nothing
+sent, when the environment lacks a secret or value the workflow needs.
 
 Runs an agent started say **by an agent** in the history.
 
@@ -79,6 +87,7 @@ Runs an agent started say **by an agent** in the history.
 - If port 4320 is taken, the AI agents screen says so. Close the other
   program, or change port in agents.json in the app's user data folder while
   the app is closed, and then copy the connection details again.
+- Gemini CLI turns connections off in folders it has not been told to trust.
 - A 401 error means the key has changed. Copy the details again.
 - If an agent asks for a tool that does not exist, such as get_workspace, it
   has an old list of tools. Start a new session in the agent.

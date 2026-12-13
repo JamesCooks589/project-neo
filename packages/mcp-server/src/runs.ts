@@ -1,9 +1,14 @@
 import type { RunRecord } from '@project-neo/app-service';
-import type { Invocation, JsonValue } from '@project-neo/workflow-core';
+import {
+  describeProblem,
+  type Invocation,
+  type JsonValue,
+} from '@project-neo/workflow-core';
 
 const maxSteps = 80;
 const maxPreview = 600;
 const maxStepText = 20_000;
+const maxValueText = 4_000;
 
 function field(value: JsonValue | undefined, name: string) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -59,13 +64,71 @@ export function describeRun(record: RunRecord) {
   if (report === undefined) return summary;
   const steps = report.invocations.slice(-maxSteps);
   const omitted = report.invocations.length - steps.length;
+  // Runs from before this was stored can still be explained.
+  const problem = summary.problem ?? describeProblem(report);
   return {
     ...summary,
+    ...(problem === undefined ? {} : { problem }),
     durationMs: Math.round(report.durationMs),
     ...(report.error === undefined ? {} : { error: report.error }),
     ...(omitted === 0 ? {} : { earlierStepsOmitted: omitted }),
     steps: steps.map(outline),
     skippedStepIds: report.skippedNodeIds,
+  };
+}
+
+/** Leaves out the raw copy of a body; brief, also one that is there as JSON. */
+function withoutRaw(value: JsonValue, brief = false): JsonValue {
+  return JSON.parse(
+    JSON.stringify(value, (key, item: unknown) => {
+      if (item === null || typeof item !== 'object') return item;
+      if (brief && key === 'response' && 'json' in item && 'body' in item)
+        return { ...item, body: undefined };
+      return key === 'body' && 'encoding' in item
+        ? { ...item, data: undefined, encoding: undefined }
+        : item;
+    }),
+  ) as JsonValue;
+}
+
+/**
+ * Shortens only the values that are too long, each on its own, so that a
+ * large body cannot hide the rest. What is cut is kept as the start of its
+ * JSON, under truncated.
+ */
+function shorten(value: JsonValue, depth: number): JsonValue {
+  const text = JSON.stringify(value);
+  if (text.length <= maxValueText) return value;
+  if (typeof value === 'string') return cut(value, maxValueText);
+  if (depth === 0 || value === null || typeof value !== 'object')
+    return { truncated: cut(text, maxValueText) };
+  if (Array.isArray(value)) return { truncated: cut(text, maxValueText) };
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, shorten(item, depth - 1)]),
+  );
+}
+
+/** One turn of a step: what happened first, then what it handled. */
+function describeAttempt(step: Invocation) {
+  const { inputs, output, error, startedAt, finishedAt, ...rest } = step;
+  const status = field(field(output, 'response'), 'status');
+  const part = (value: JsonValue) => {
+    const clean = withoutRaw(value);
+    return JSON.stringify(clean).length <= maxStepText / 2
+      ? clean
+      : // Down to each input, and to a request's or response's body.
+        shorten(withoutRaw(value, true), 2);
+  };
+  return {
+    ...rest,
+    startedAt,
+    ...(finishedAt === undefined
+      ? {}
+      : { durationMs: Date.parse(finishedAt) - Date.parse(startedAt) }),
+    ...(status === undefined ? {} : { responseStatus: status }),
+    ...(error === undefined ? {} : { error }),
+    ...(inputs === undefined ? {} : { inputs: part(inputs) }),
+    ...(output === undefined ? {} : { output: part(output) }),
   };
 }
 
@@ -79,18 +142,6 @@ export function describeStep(record: RunRecord, stepId: string) {
     stepId,
     attempts: attempts.length,
     // The last attempts matter most: they are what a loop ended on.
-    shown: attempts.slice(-5).map((step) => {
-      const text = JSON.stringify(step, (key, value: unknown) =>
-        key === 'body' &&
-        value !== null &&
-        typeof value === 'object' &&
-        'encoding' in value
-          ? { ...value, data: undefined, encoding: undefined }
-          : value,
-      );
-      return text.length <= maxStepText
-        ? (JSON.parse(text) as JsonValue)
-        : { truncated: cut(text, maxStepText) };
-    }),
+    shown: attempts.slice(-5).map(describeAttempt),
   };
 }

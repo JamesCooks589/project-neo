@@ -351,3 +351,39 @@ work with. The aim is that someone new can use it without a guide.
   from a schema, so before a first run a field's name has to be typed. JSON
   remains for what the choices cannot express. Which environment values a
   workflow needs is now worked out from its steps.
+
+## 2026-12-13: more AI agents
+
+- **Nothing new in the server:** Codex and Gemini CLI connect with the same
+  address and key as Claude Code, so only the copied details differ. Each was
+  checked with the real tool.
+- **Codex by pasting:** Its add command takes a key only through an environment
+  variable, which would have to be set up for good. Settings pasted into
+  config.toml work at once. The app does not edit that file itself, since it
+  belongs to another program.
+- **Websites stay out:** Agents that run on someone else's servers would need
+  the app reachable from the internet, which its access rules are there to
+  prevent.
+
+## 2026-12-13: after trying a large API
+
+Changes after Codex mapped a real API and reported back, and after looking at
+the result.
+
+- **Missing secrets stop a run before it starts:** The app and run_flow refuse
+  to run in an environment without every secret and value a workflow names.
+  Some may only be needed on a path that is not taken, but finding out halfway
+  through is worse, and any value will do for a path that is never reached. The
+  service itself still allows it, since only its host knows which secrets exist.
+- **Problems are worked out from the report:** The line saying why a run did not
+  pass is made from the redacted report rather than while running, so it cannot
+  show a secret.
+- **Long step details are shortened value by value:** A large body used to turn
+  a whole step into cut-off text, hiding its error. Status, duration, HTTP
+  status and error now always stay as fields.
+- **Long workflows scroll:** Fitting eleven steps on the board made all of them
+  too small to read. When everything cannot be shown at a readable size, the
+  board starts at the first step and follows a run. The wheel therefore scrolls
+  rather than zooms.
+- **Connection errors in plain words:** The common ones say what to check. The
+  original code is kept in the error's details.
