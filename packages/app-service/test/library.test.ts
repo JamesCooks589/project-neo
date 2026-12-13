@@ -269,6 +269,25 @@ describe('bundle import and export', () => {
     });
   });
 
+  test('can refuse to replace a revision the bundle has not seen', async () => {
+    const { service } = await withExample();
+    const options = { replace: true, checkRevisions: true };
+    const changed = fastExample();
+    changed.workflow.name = 'First change';
+    expect(
+      (await service.importBundle(changed, options)).workflow,
+    ).toMatchObject({ name: 'First change', revision: 2 });
+
+    // Still revision 1, so it was made without seeing the first change.
+    changed.workflow.name = 'Second change';
+    const stale = await serviceError(service.importBundle(changed, options));
+    expect(stale.code).toBe('REVISION_CONFLICT');
+    expect(stale.details).toEqual({ ids: ['wf_job_polling'] });
+    expect((await service.workflows.get('wf_job_polling')).name).toBe(
+      'First change',
+    );
+  });
+
   test('previews an import without writing anything', async () => {
     const { service, events } = await withExample();
     const changed = fastExample();

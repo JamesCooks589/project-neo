@@ -29,6 +29,7 @@ import {
   type Collection,
   type RunQuery,
   type RunRecord,
+  type RunStarter,
   type RunSummary,
   summarize,
   type WorkspaceStore,
@@ -89,6 +90,7 @@ export interface DefinitionApi<T> {
 export interface StartRunOptions {
   workflowId: string;
   environmentId?: string;
+  startedBy?: RunStarter;
   inputs?: Record<string, JsonValue>;
 }
 
@@ -113,6 +115,11 @@ export interface RunHandle {
 export interface ImportOptions {
   /** Replace existing definitions with different content. Defaults to false. */
   replace?: boolean;
+  /**
+   * With replace, only overwrite a definition when the bundle carries its
+   * current revision, so changes the sender has not seen are never lost.
+   */
+  checkRevisions?: boolean;
 }
 
 /** What importing a bundle would do, worked out without writing anything. */
@@ -561,6 +568,9 @@ export async function openAppService(
             ...(request.environmentId === undefined
               ? {}
               : { environmentId: request.environmentId }),
+            ...(request.startedBy === undefined
+              ? {}
+              : { startedBy: request.startedBy }),
             status: 'running',
             startedAt: new Date().toISOString(),
           };
@@ -688,6 +698,26 @@ export async function openAppService(
               '. Import with replace to overwrite them.',
             [],
             { ids: conflicts.map((plan) => plan.value.id) },
+          );
+        const stale = conflicts.filter(
+          (plan) => plan.current?.revision !== plan.value.revision,
+        );
+        if (stale.length > 0 && importOptions.checkRevisions === true)
+          throw new ServiceError(
+            'REVISION_CONFLICT',
+            'These changed since the revision being replaced: ' +
+              stale
+                .map(
+                  (plan) =>
+                    plan.value.id +
+                    ' (now revision ' +
+                    plan.current?.revision +
+                    ')',
+                )
+                .join(', ') +
+              '. Reload and reapply the change.',
+            [],
+            { ids: stale.map((plan) => plan.value.id) },
           );
 
         // Every check has passed; write everything or nothing.

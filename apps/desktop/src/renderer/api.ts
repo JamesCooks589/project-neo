@@ -1,6 +1,10 @@
-import type { ServiceEvent } from '@project-neo/app-service';
 import type { ValidationIssue } from '@project-neo/workflow-core';
-import type { ApiMethod, DesktopApi, PreloadBridge } from '../shared/api';
+import type {
+  ApiMethod,
+  AppEvent,
+  DesktopApi,
+  PreloadBridge,
+} from '../shared/api';
 
 declare global {
   interface Window {
@@ -62,8 +66,13 @@ export const api: DesktopApi = {
   cancelRun: method('cancelRun'),
   listRuns: method('listRuns'),
   getRun: method('getRun'),
+  getAgentStatus: method('getAgentStatus'),
+  setAgentAccess: method('setAgentAccess'),
+  setAgentRuns: method('setAgentRuns'),
+  resetAgentKey: method('resetAgentKey'),
+  copyAgentSetup: method('copyAgentSetup'),
 };
 
-export function onServiceEvent(listener: (event: ServiceEvent) => void) {
+export function onAppEvent(listener: (event: AppEvent) => void) {
   return window.neo.onEvent(listener);
 }

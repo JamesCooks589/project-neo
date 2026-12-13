@@ -9,6 +9,7 @@ import type {
   ServiceEvent,
   StartRunOptions,
 } from '@project-neo/app-service';
+import type { AgentActivity, AgentSave } from '@project-neo/mcp-server';
 import type {
   BundleReference,
   RequestDefinition,
@@ -86,7 +87,39 @@ export interface DesktopApi {
   cancelRun(runId: string): Promise<boolean>;
   listRuns(query?: RunQuery): Promise<RunSummary[]>;
   getRun(runId: string): Promise<RunRecord>;
+  getAgentStatus(): Promise<AgentStatus>;
+  /** Whether agents can connect at all. */
+  setAgentAccess(enabled: boolean): Promise<AgentStatus>;
+  /** Whether agents can run flows in one environment. */
+  setAgentRuns(environmentId: string, allowed: boolean): Promise<AgentStatus>;
+  /** Replaces the key agents connect with. */
+  resetAgentKey(): Promise<AgentStatus>;
+  /** Copies connection details, which hold the key, to the clipboard. */
+  copyAgentSetup(kind: AgentSetup): Promise<void>;
 }
+
+/** How connection details are written: a command, or an MCP client's JSON. */
+export type AgentSetup = 'claude-code' | 'json';
+
+/** Whether AI agents can connect. The key itself is never sent to the page. */
+export interface AgentStatus {
+  enabled: boolean;
+  /** The IDs of the environments agents can run flows in. */
+  runEnvironments: string[];
+  /** Set while agents can connect. */
+  url?: string;
+  /** Why agents cannot connect although access is on. */
+  problem?: string;
+  /** Newest first, since the app opened. */
+  activity: AgentActivity[];
+}
+
+export type AgentEvent =
+  | { type: 'agent.status'; status: AgentStatus }
+  | { type: 'agent.saved'; saved: AgentSave };
+
+/** Everything the main process tells the page about. */
+export type AppEvent = ServiceEvent | AgentEvent;
 
 /** How well secret values are protected on this machine. */
 export interface SecretProtection {
@@ -141,6 +174,11 @@ export const apiMethods: readonly ApiMethod[] = [
   'cancelRun',
   'listRuns',
   'getRun',
+  'getAgentStatus',
+  'setAgentAccess',
+  'setAgentRuns',
+  'resetAgentKey',
+  'copyAgentSetup',
 ];
 
 export interface ApiError {
@@ -156,5 +194,5 @@ export type InvokeResult =
 /** The object the preload script exposes as window.neo. */
 export interface PreloadBridge {
   invoke(method: ApiMethod, args: unknown[]): Promise<InvokeResult>;
-  onEvent(listener: (event: ServiceEvent) => void): () => void;
+  onEvent(listener: (event: AppEvent) => void): () => void;
 }

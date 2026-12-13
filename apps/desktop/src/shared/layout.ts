@@ -2,6 +2,11 @@ import type { WorkflowGraph, WorkflowNode } from '@project-neo/workflow-core';
 
 export const nodeSize = { width: 220, height: 76 } as const;
 export const spacing = { columnGap: 72, rowGap: 36, padding: 24, header: 52 };
+/** Room for a note: two lines on a step, one across the top of a repeat. */
+export const noteHeight = { step: 44, repeat: 20 } as const;
+
+const headerHeight = (node: WorkflowNode) =>
+  spacing.header + (node.note === undefined ? 0 : noteHeight.repeat);
 
 export type FlowDirection = 'down' | 'right';
 
@@ -102,12 +107,15 @@ function layoutGraph(
   const inner: FlowDirection = direction === 'down' ? 'right' : 'down';
   const bodies = new Map<string, BoardLayout>();
   const size = (node: WorkflowNode) => {
-    if (node.type !== 'repeat') return nodeSize;
+    if (node.type !== 'repeat')
+      return node.note === undefined
+        ? nodeSize
+        : { ...nodeSize, height: nodeSize.height + noteHeight.step };
     const body = layoutGraph(node.body, inner, node.id);
     bodies.set(node.id, body);
     return {
       width: body.width + spacing.padding * 2,
-      height: body.height + spacing.header + spacing.padding,
+      height: body.height + headerHeight(node) + spacing.padding,
     };
   };
 
@@ -156,7 +164,7 @@ function layoutGraph(
               ? {
                   ...child,
                   x: child.x + spacing.padding,
-                  y: child.y + spacing.header,
+                  y: child.y + headerHeight(item.node),
                 }
               : child,
           );

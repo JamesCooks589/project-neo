@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   type IpcMainInvokeEvent,
   ipcMain,
@@ -13,10 +14,12 @@ import {
 import { type AppService, ServiceError } from '@project-neo/app-service';
 import type { WorkflowBundle } from '@project-neo/workflow-core';
 import { exportFileName } from '../shared/import-export';
+import type { AgentAccess } from './agents';
 import { DesktopError, readBundleFile, writeBundleFile } from './bundle-files';
 import { type SecretStore, SecretStoreError } from './secrets';
 import {
   type ApiMethod,
+  type AppEvent,
   apiMethods,
   channels,
   type DesktopApi,
@@ -34,6 +37,7 @@ const bundleFilters = [{ name: 'Project Neo workflow', extensions: ['json'] }];
 function handlers(
   service: AppService,
   secrets: SecretStore,
+  agents: AgentAccess,
   parent: () => BrowserWindow | undefined,
 ): Handlers {
   // The file last checked for import. Confirming imports exactly what was
@@ -156,12 +160,25 @@ function handlers(
       secrets.remove(environmentId, name);
     },
     startRun: async (options) => {
-      const { runId } = await service.runs.start(options);
+      const { runId } = await service.runs.start({
+        ...options,
+        startedBy: 'user',
+      });
       return { runId };
     },
     cancelRun: async (runId) => service.runs.cancel(runId),
     listRuns: (query) => service.runs.list(query),
     getRun: (runId) => service.runs.get(runId),
+    getAgentStatus: async () => agents.status(),
+    // Arguments come from the page; anything but true leaves access off.
+    setAgentAccess: (enabled) => agents.setEnabled(enabled === true),
+    setAgentRuns: (environmentId, allowed) =>
+      agents.allowRuns(environmentId, allowed === true),
+    resetAgentKey: () => agents.resetKey(),
+    copyAgentSetup: async (kind) =>
+      clipboard.writeText(
+        agents.setupText(kind === 'claude-code' ? 'claude-code' : 'json'),
+      ),
   };
 }
 
@@ -197,10 +214,11 @@ function failure(error: unknown): InvokeResult {
 export function registerIpc(
   service: AppService,
   secrets: SecretStore,
+  agents: AgentAccess,
   isTrustedSender: (event: IpcMainInvokeEvent) => boolean,
   target: () => WebContents | undefined,
 ): () => void {
-  const table = handlers(service, secrets, () => {
+  const table = handlers(service, secrets, agents, () => {
     const contents = target();
     return contents === undefined || contents.isDestroyed()
       ? undefined
@@ -224,13 +242,14 @@ export function registerIpc(
       }
     },
   );
-  const unsubscribe = service.subscribe((event) => {
+  const forward = (event: AppEvent) => {
     const contents = target();
     if (contents !== undefined && !contents.isDestroyed())
       contents.send(channels.event, event);
-  });
+  };
+  const unsubscribe = [service.subscribe(forward), agents.subscribe(forward)];
   return () => {
-    unsubscribe();
+    for (const stop of unsubscribe) stop();
     ipcMain.removeHandler(channels.invoke);
   };
 }

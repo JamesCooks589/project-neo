@@ -10,11 +10,15 @@ import type { Environment } from './definitions';
 /** Stored run lifecycle. interrupted marks a run the process stopped mid-way. */
 export type RunRecordStatus = RunStatus | 'running' | 'interrupted';
 
+export type RunStarter = 'user' | 'agent';
+
 export interface RunSummary {
   runId: string;
   workflowId: string;
   workflowRevision: number;
   environmentId?: string;
+  /** Unknown for runs stored before this was recorded. */
+  startedBy?: RunStarter;
   status: RunRecordStatus;
   startedAt: string;
   finishedAt?: string;

@@ -63,6 +63,30 @@ async function setMode(
 }
 
 describe('runs against the real local fixture', () => {
+  test('records who started a run, when told', async () => {
+    await withFixture(async ({ service, events }) => {
+      const start = async (startedBy?: 'user' | 'agent') => {
+        const { done } = await service.runs.start({
+          workflowId: 'wf_job_polling',
+          environmentId: 'local',
+          ...(startedBy === undefined ? {} : { startedBy }),
+        });
+        return (await done).startedBy;
+      };
+      expect(await start('agent')).toBe('agent');
+      expect(await start('user')).toBe('user');
+      expect(await start()).toBeUndefined();
+      expect((await service.runs.list()).map((run) => run.startedBy)).toEqual([
+        undefined,
+        'user',
+        'agent',
+      ]);
+      expect(
+        events.find((event) => event.type === 'run.started'),
+      ).toMatchObject({ run: { startedBy: 'agent' } });
+    });
+  });
+
   test('runs a saved workflow, streams events and stores the report', async () => {
     await withFixture(async ({ service, events }, fixture) => {
       const handle = await service.runs.start({

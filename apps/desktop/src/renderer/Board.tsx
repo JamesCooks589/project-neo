@@ -132,6 +132,15 @@ function Ports({ data }: { data: StepData }) {
   });
 }
 
+/** Shortened to the room the layout leaves; hovering shows all of it. */
+function Note({ node }: { node: WorkflowNode }) {
+  return node.note === undefined ? null : (
+    <div className="step-note" title={node.note}>
+      {node.note}
+    </div>
+  );
+}
+
 function classes(data: StepData, base: string) {
   const status = data.state?.status ?? 'idle';
   return (
@@ -168,6 +177,7 @@ function StepCard({ id, data }: NodeProps<StepNode>) {
         {node.name ?? id}
       </div>
       <div className="step-detail">{summary(node, request)}</div>
+      <Note node={node} />
       <Ports data={data} />
     </div>
   );
@@ -196,6 +206,7 @@ function RepeatGroup({ id, data }: NodeProps<StepNode>) {
         <StatusBadge state={state} />
       </div>
       <div className="repeat-detail">{summary(node)}</div>
+      <Note node={node} />
       <Ports data={data} />
     </div>
   );

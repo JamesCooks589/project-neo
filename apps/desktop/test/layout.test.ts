@@ -1,6 +1,11 @@
 import { describe, expect, test } from '@jest/globals';
 import type { WorkflowGraph } from '@project-neo/workflow-core';
-import { edgeId, layoutWorkflow, nodeSize } from '../src/shared/layout';
+import {
+  edgeId,
+  layoutWorkflow,
+  nodeSize,
+  noteHeight,
+} from '../src/shared/layout';
 import { example } from './helpers';
 
 const end = (id: string) => ({
@@ -98,6 +103,25 @@ describe('board layout', () => {
     // The cycle and the orphan share a final row after the entry.
     expect(rows.get('b')).toBe(rows.get('orphan'));
     expect(rows.get('c')).toBe(rows.get('orphan'));
+  });
+
+  test('makes room for notes on steps and repeats', () => {
+    const { workflow } = example();
+    for (const id of ['wait_for_job', 'create_job'])
+      workflow.nodes.find((node) => node.id === id)!.note = 'Why it is here';
+    const noted = new Map(
+      layoutWorkflow(workflow).nodes.map((node) => [node.id, node]),
+    );
+    const grown = (id: string) => noted.get(id)!.height - byId.get(id)!.height;
+    expect(grown('create_job')).toBe(noteHeight.step);
+    expect(grown('wait_for_job')).toBe(noteHeight.repeat);
+    expect(grown('job_accepted')).toBe(0);
+    expect(noted.get('poll_request')!.y - byId.get('poll_request')!.y).toBe(
+      noteHeight.repeat,
+    );
+    const top = [...noted.values()].filter((node) => !node.parentId);
+    for (const [i, a] of top.entries())
+      for (const b of top.slice(i + 1)) expect(overlaps(a, b)).toBe(false);
   });
 
   test('handles a single node and a missing entry', () => {

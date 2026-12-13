@@ -30,6 +30,8 @@ export type Predicate =
 interface NodeIdentity {
   id: string;
   name?: string | undefined;
+  /** Why the step is there, for people reading the board. */
+  note?: string | undefined;
 }
 
 export type WorkflowNode =
@@ -193,9 +195,13 @@ export const requestDefinitionSchema = z.strictObject({
   timeoutMs: z.number().int().positive().default(30_000),
 });
 
+/** Explains a workflow or step to people. It never affects a run. */
+const noteSchema = z.string().min(1).max(500).optional();
+
 const nodeIdentity = {
   id: identifierSchema,
   name: z.string().min(1).optional(),
+  note: noteSchema,
 };
 
 export const graphSchema: z.ZodType<WorkflowGraph> = z.lazy(() =>
@@ -257,6 +263,7 @@ export const workflowSchema = z.strictObject({
   id: identifierSchema,
   revision: z.number().int().positive(),
   name: z.string().min(1),
+  note: noteSchema,
   inputs: inputDeclarationsSchema.default({}),
   environmentRequirements: z.array(identifierSchema).default([]),
   entryNodeId: identifierSchema,

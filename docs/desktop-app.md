@@ -18,7 +18,8 @@ Set NEO_USER_DATA to use a different folder, for example for a clean profile.
 - **Board:** The workflow's steps and connections. The main flow runs top to
   bottom; a repeat step is a group whose body runs left to right. Each step
   shows its type, name and a one-line summary such as the request method and
-  path or the condition being checked. Select a step to filter the trace.
+  path or the condition being checked, and the start of its note if it has
+  one. Select a step to filter the trace and read its whole note.
 - **Run / Cancel:** Runs the selected workflow against the selected
   environment. While it runs, steps show their status, repeat groups show the
   current iteration, and the edges actually taken are highlighted.
@@ -29,8 +30,8 @@ Set NEO_USER_DATA to use a different folder, for example for a clean profile.
 - **History:** Earlier runs of the workflow, newest first. Selecting one
   shows it on the board exactly as it ran.
 
-Runs started elsewhere through the same service (later, the MCP adapter)
-appear live as well.
+Runs an AI agent starts through the same service appear live as well, and say
+**by an agent** in the history. A workflow's own note is shown above the board.
 
 ## Editing
 
@@ -46,10 +47,10 @@ the saved revision.
   **Then** in the inspector. Each output leads to one step. Connections between
   the main flow and a repeat body, and back to an earlier step, are refused;
   use a repeat step to loop.
-- **Inspector:** Edit the selected step's name and settings, make it where
+- **Inspector:** Edit the selected step's name, note and settings, make it where
   runs start, or delete it. Conditions, assertions, bindings and returned
   values are JSON; changes apply once the text is valid JSON. With nothing
-  selected, it edits the workflow's name, limits and inputs, or deletes it.
+  selected, it edits the workflow's name, note, limits and inputs, or deletes it.
 - **Issues:** The draft is checked after every change. Steps with problems
   are marked and the inspector lists them; the banner shows whether the
   workflow can run once saved.
@@ -129,14 +130,21 @@ picker chooses which one runs and sends use.
   history. The demo environment is recreated when the app next starts, and
   its baseUrl always points at the built-in demo API.
 
+## AI agents
+
+Switch to **AI agents** to let an agent such as Claude Code connect over MCP,
+and to see what agents have done since the app opened. Access is off until you
+turn it on, and agents can run workflows only in environments you tick. When an agent saves a workflow, a notice offers to show it; it
+never replaces what is on screen. See the [AI agents guide](ai-agents.md).
+
 ## How it is put together
 
-| Part     | Runs in                  | Does                                                               |
-| -------- | ------------------------ | ------------------------------------------------------------------ |
-| main     | Electron main process    | Opens the workspace, service, secret store and demo API; IPC.      |
-| preload  | Sandboxed preload script | Exposes window.neo: one invoke call and an event subscription.     |
-| renderer | Browser page (React)     | The board, run controls, inspector, requests and environments.     |
-| shared   | Both (pure TypeScript)   | IPC contract, layout, run state, editing operations and summaries. |
+| Part     | Runs in                  | Does                                                                      |
+| -------- | ------------------------ | ------------------------------------------------------------------------- |
+| main     | Electron main process    | Opens the workspace, service, secret store, demo API and MCP server; IPC. |
+| preload  | Sandboxed preload script | Exposes window.neo: one invoke call and an event subscription.            |
+| renderer | Browser page (React)     | The board, run controls, inspector, requests and environments.            |
+| shared   | Both (pure TypeScript)   | IPC contract, layout, run state, editing operations and summaries.        |
 
 The renderer cannot use Node or Electron APIs. It sends a method name and
 arguments over a single channel; the main process accepts only the listed
@@ -159,7 +167,8 @@ creates an environment and a secret, sends a request that uses them and
 checks that the secret never reaches the page and goes with its environment.
 Another exports the example, changes the file and imports it, checking the
 preview, the secret warning and the overwrite confirmation, and that a file
-that isn't JSON is refused.
+that isn't JSON is refused. One connects a real MCP client as an agent would,
+saves a workflow and checks it can be run only once that is allowed.
 Screenshots are written to test-results/desktop-e2e.
 
 ```sh

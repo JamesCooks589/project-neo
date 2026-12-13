@@ -135,6 +135,33 @@ export function TextField({
   );
 }
 
+/** Explains a workflow or step to people. Empty means there is none. */
+export function NoteField({
+  value,
+  placeholder,
+  onChange,
+}: {
+  value: string | undefined;
+  placeholder: string;
+  onChange(value: string | undefined): void;
+}) {
+  return (
+    <label className="field">
+      <span>Note</span>
+      <textarea
+        aria-label="Note"
+        rows={3}
+        maxLength={500}
+        value={value ?? ''}
+        placeholder={placeholder}
+        onChange={(event) =>
+          onChange(event.target.value === '' ? undefined : event.target.value)
+        }
+      />
+    </label>
+  );
+}
+
 export function IssueList({ issues }: { issues: ValidationIssue[] }) {
   if (issues.length === 0) return null;
   return (

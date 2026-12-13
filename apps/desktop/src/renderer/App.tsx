@@ -42,7 +42,8 @@ import {
   type RunView,
   viewFromRecord,
 } from '../shared/run-state';
-import { ApiCallError, api, onServiceEvent } from './api';
+import { AgentsView } from './AgentsView';
+import { ApiCallError, api, onAppEvent } from './api';
 import { Board, type EdgeRef } from './Board';
 import { DeleteWorkflowDialog, NewWorkflowDialog } from './Dialogs';
 import {
@@ -67,16 +68,22 @@ function isTyping(target: EventTarget | null) {
   );
 }
 
-type Screen = 'workflows' | 'requests' | 'environments';
+type Screen = 'workflows' | 'requests' | 'environments' | 'agents';
 type Transfer =
   | { kind: 'export'; bundle: WorkflowBundle }
   | { kind: 'import'; check: ImportCheck }
   | { kind: 'problem'; message: string; issues: ValidationIssue[] };
-type Notice = { text: string; secrets: string[] };
+type Notice = {
+  text: string;
+  secrets: string[];
+  /** A workflow the notice is about, offered when another is shown. */
+  workflowId?: string;
+};
 const screens: { name: Screen; label: string }[] = [
   { name: 'workflows', label: 'Workflows' },
   { name: 'requests', label: 'Requests' },
   { name: 'environments', label: 'Environments' },
+  { name: 'agents', label: 'AI agents' },
 ];
 
 export function App() {
@@ -243,7 +250,21 @@ export function App() {
 
   useEffect(
     () =>
-      onServiceEvent((event) => {
+      onAppEvent((event) => {
+        if (event.type === 'agent.status') return;
+        if (event.type === 'agent.saved') {
+          const { workflowId: id, name, change } = event.saved;
+          setNotice({
+            text:
+              'An AI agent ' +
+              (change === 'created' ? 'added ' : 'changed ') +
+              name +
+              '.',
+            secrets: [],
+            workflowId: id,
+          });
+          return;
+        }
         const current = shownWorkflow.current;
         const route = routeRunEvent(followed.current, current, event);
         followed.current = route.followedRunId;
@@ -529,7 +550,7 @@ export function App() {
                   ? dirty
                   : name === 'requests'
                     ? requestsDirty
-                    : environmentsDirty
+                    : name === 'environments' && environmentsDirty
               )
                 ? ' •'
                 : ''}
@@ -537,7 +558,8 @@ export function App() {
           ))}
         </div>
         <div className="spacer" />
-        {screen === 'environments' ? null : screen === 'requests' ? (
+        {screen === 'environments' || screen === 'agents' ? null : screen ===
+          'requests' ? (
           environmentSelect
         ) : (
           <>
@@ -700,6 +722,7 @@ export function App() {
         onCreated={(created) => setEnvironments((list) => [...list, created])}
         onDirtyChange={setEnvironmentsDirty}
       />
+      <AgentsView hidden={screen !== 'agents'} environments={environments} />
       <div className="view" hidden={screen !== 'workflows'}>
         {error === undefined ? null : (
           <div className="banner error" role="alert">
@@ -729,6 +752,22 @@ export function App() {
                   }}
                 >
                   Add them in Environments
+                </button>
+              )}
+              {notice.workflowId === undefined ||
+              notice.workflowId === workflowId ? null : (
+                <button
+                  type="button"
+                  disabled={dirty}
+                  title={
+                    dirty ? 'Save or discard your changes first.' : undefined
+                  }
+                  onClick={() => {
+                    setWorkflowId(notice.workflowId);
+                    setNotice(undefined);
+                  }}
+                >
+                  Show it
                 </button>
               )}
               <button type="button" onClick={() => setNotice(undefined)}>
@@ -787,6 +826,12 @@ export function App() {
           </div>
         ) : null}
 
+        {editing || shown?.note === undefined ? null : (
+          <p className="banner about" data-testid="workflow-note">
+            {shown.note}
+          </p>
+        )}
+
         <main className="workspace">
           <section className="board" aria-label="Workflow board">
             {shown === undefined ? (
@@ -825,6 +870,11 @@ export function App() {
               record={record}
               runs={runs}
               selectedNodeId={selectedNodeId}
+              note={
+                shown === undefined || selectedNodeId === undefined
+                  ? undefined
+                  : findNode(shown, selectedNodeId)?.node.note
+              }
               onSelectRun={(runId) => {
                 showRun(runId).catch((failure: unknown) =>
                   setError(message(failure)),

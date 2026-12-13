@@ -3,6 +3,11 @@ import type { Invocation } from '@project-neo/workflow-core';
 import { describePayload } from '../shared/describe';
 import type { RunView } from '../shared/run-state';
 
+/** Runs the user started are the usual case, so only an agent's are marked. */
+function byAgent(run: RunSummary) {
+  return run.startedBy === 'agent' ? ' · by an agent' : '';
+}
+
 export type PanelTab = 'events' | 'trace' | 'history';
 
 function time(iso: string) {
@@ -131,6 +136,7 @@ function History({
               {run.finishedAt === undefined
                 ? ''
                 : ' · ' + duration(run.startedAt, run.finishedAt)}
+              {byAgent(run)}
             </span>
           </button>
         </li>
@@ -146,6 +152,8 @@ export function Panel(props: {
   record: RunRecord | undefined;
   runs: RunSummary[];
   selectedNodeId: string | undefined;
+  /** The selected step's note, in full. */
+  note: string | undefined;
   onSelectRun(runId: string): void;
 }) {
   const { tab, view, record } = props;
@@ -166,6 +174,7 @@ export function Panel(props: {
               {record.finishedAt === undefined
                 ? ''
                 : ' · ' + duration(record.startedAt, record.finishedAt)}
+              {byAgent(record)}
             </span>
           )}
           {problem === undefined ? null : (
@@ -174,6 +183,11 @@ export function Panel(props: {
             </p>
           )}
         </div>
+      )}
+      {props.note === undefined ? null : (
+        <p className="step-about" data-testid="step-note">
+          {props.note}
+        </p>
       )}
       <div className="tabs" role="tablist">
         {(['events', 'trace', 'history'] as const).map((name) => (

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/JamesCooks589/project-neo/actions/workflows/ci.yml/badge.svg)](https://github.com/JamesCooks589/project-neo/actions/workflows/ci.yml)
 
-A personal, open-source desktop project for creating, running, and inspecting visual API workflows. Project Neo is a working name.
+A personal, open-source desktop project for creating, running, and inspecting visual API workflows.
 
 ## The idea
 
@@ -23,7 +23,7 @@ This project is intended for learning, personal use, and as a portfolio piece.
 - SQLite, through Node's built-in node:sqlite module, and Drizzle for local
   persistence (see [why node:sqlite](#why-nodesqlite)).
 - CodeMirror for request and response editing.
-- MCP for external AI access to workflows and execution evidence.
+- MCP, so AI agents can show you workflows and read what runs did.
 
 ### Why node:sqlite
 
@@ -86,10 +86,13 @@ Working now:
 - Import and export of workflows as files, with a preview of what an import
   changes and a list of the secrets it needs and where they are used, since
   files never contain secret values.
+- MCP access for AI agents, off by default: an agent such as Claude Code can
+  write a workflow that appears on the board, and can run one only in
+  environments you allow. See [AI agents](docs/ai-agents.md).
 - Jest unit and real HTTP integration tests, and Playwright tests of the
   desktop app.
 
-Packaged installers and the MCP adapter are not implemented yet.
+Packaged installers are not implemented yet.
 
 ## Try it
 
@@ -158,7 +161,8 @@ Tests run against compiled JavaScript. Coverage is written to coverage/ and
 machine-readable test results to test-results/. Neither is committed.
 
 See the [workflow contract](docs/workflow-contract.md),
-[application service](docs/application-service.md) and
+[application service](docs/application-service.md),
+[AI agents guide](docs/ai-agents.md) and
 [implementation decisions](docs/decisions.md).
 
 GitHub Actions checks formatting, types, tests, coverage and schema export on

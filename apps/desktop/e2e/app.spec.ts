@@ -8,7 +8,12 @@ import {
   type Page,
   test,
 } from '@playwright/test';
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from '@modelcontextprotocol/client';
 import { openAppService } from '@project-neo/app-service';
+import { exampleFlow } from '@project-neo/mcp-server';
 import { openSqliteStore } from '@project-neo/sqlite-store';
 
 const main = resolve(__dirname, '../dist/src/main/main.js');
@@ -641,5 +646,145 @@ test('exports a workflow and imports a changed copy, warning about its secrets',
   await expect(problem).toContainText('not valid JSON');
   await problem.getByRole('button', { name: 'Close' }).click();
   await expect(problem).toHaveCount(0);
+  await closeApp(app);
+});
+
+test('lets an AI agent show a flow, and run one only when allowed', async () => {
+  // Any free port, so a copy of the app already open does not get in the way.
+  writeFileSync(
+    join(userData, 'agents.json'),
+    JSON.stringify({ version: 1, port: 0 }),
+  );
+  const app = await launch();
+  const page = await app.firstWindow();
+  await expect(page.getByTestId('node-create_job')).toBeVisible();
+  // Keep what is copied, without touching the real clipboard.
+  await app.evaluate(({ clipboard }) => {
+    clipboard.writeText = (text) => {
+      Object.assign(globalThis, { copied: text });
+    };
+  });
+
+  await page.getByRole('tab', { name: 'AI agents' }).click();
+  const access = page.getByTestId('agents');
+  const connect = access.getByLabel('Let agents connect');
+  const allowRuns = access
+    .getByRole('group', { name: 'Let agents run flows in' })
+    .getByLabel('Local demo API');
+  await expect(connect).not.toBeChecked();
+  await expect(allowRuns).toBeDisabled();
+  await expect(allowRuns).not.toBeChecked();
+  // The boxes change once the main process confirms, so click, not check.
+  await connect.click();
+  await expect(connect).toBeChecked();
+  await access
+    .getByRole('button', { name: 'Copy Claude Code command' })
+    .click();
+  await expect(access.getByRole('button', { name: 'Copied' })).toBeVisible();
+  const command = await app.evaluate(
+    () => (globalThis as unknown as { copied: string }).copied,
+  );
+  const [, url, authorization] =
+    /project-neo (\S+) --header "Authorization: ([^"]+)"/.exec(command)!;
+  // The page is given the address but never the key.
+  await expect(access).toContainText(url!);
+  expect(await page.content()).not.toContain(authorization!.slice(7));
+
+  const agent = new Client({ name: 'e2e-agent', version: '1.0.0' });
+  await agent.connect(
+    new StreamableHTTPClientTransport(new URL(url!), {
+      requestInit: { headers: { authorization: authorization! } },
+    }),
+  );
+  try {
+    const run = () =>
+      agent.callTool({
+        name: 'run_flow',
+        arguments: {
+          flowId: 'wf_job_polling',
+          environmentId: 'demo-fixture',
+        },
+      });
+    expect((await run()).isError).toBe(true);
+    expect(
+      (
+        await agent.callTool({
+          name: 'save_flow',
+          arguments: { flow: exampleFlow },
+        })
+      ).isError,
+    ).toBeFalsy();
+    await expect(access).toContainText(
+      'Saved Create an order and wait until it is paid',
+    );
+    await expect(access).toContainText('Could not run Create and verify a job');
+    await capture(page, 'agents.png');
+
+    // The user decides when to look at it.
+    await page.getByRole('tab', { name: 'Workflows' }).click();
+    const notice = page.getByTestId('notice');
+    await expect(notice).toContainText(
+      'An AI agent added Create an order and wait until it is paid.',
+    );
+    await expect(page.getByTestId('node-create_job')).toBeVisible();
+    await notice.getByRole('button', { name: 'Show it' }).click();
+    await expect(page.getByTestId('node-create_order')).toBeVisible();
+    await expect(page.locator('.react-flow__edge')).toHaveCount(6);
+    // Its notes explain it: the whole flow, and each step.
+    await expect(page.getByTestId('workflow-note')).toContainText(
+      'paid for in the background',
+    );
+    const repeat = page.getByTestId('node-wait_until_paid');
+    await expect(repeat).toContainText('Payment takes a few seconds');
+    await repeat.locator('.repeat-title').click();
+    await expect(page.getByTestId('step-note')).toContainText(
+      'Payment takes a few seconds',
+    );
+    await capture(page, 'agent-flow.png');
+
+    // Notes can be written by hand too.
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByTestId('node-create_order').click();
+    await page
+      .getByRole('textbox', { name: 'Note' })
+      .fill(
+        'Any product will do here, so this orders a single book each time.',
+      );
+    await expect(page.getByTestId('node-create_order')).toContainText(
+      'Any product will do here',
+    );
+    await capture(page, 'notes-editing.png');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(page.getByTestId('edit-status')).toHaveCount(0);
+    await expect(page.getByTestId('node-create_order')).toContainText(
+      'Any product will do here',
+    );
+    await capture(page, 'notes.png');
+
+    // A run the agent starts plays on the board like any other.
+    await page
+      .getByLabel('Workflow', { exact: true })
+      .selectOption('wf_job_polling');
+    await expect(page.getByTestId('node-create_job')).toBeVisible();
+    await page.getByRole('tab', { name: 'AI agents' }).click();
+    await allowRuns.click();
+    await expect(allowRuns).toBeChecked();
+    await page.getByRole('tab', { name: 'Workflows' }).click();
+    const result = await run();
+    expect(result.isError).toBeFalsy();
+    await expect(page.getByTestId('run-status')).toHaveText('passed');
+    await page.getByRole('tab', { name: /^History/ }).click();
+    await expect(page.getByTestId('history')).toContainText('by an agent');
+    await capture(page, 'agent-run.png');
+
+    await page.getByRole('tab', { name: 'AI agents' }).click();
+    await capture(page, 'agents-allowed.png');
+    await connect.click();
+    await expect(connect).not.toBeChecked();
+    await expect(run()).rejects.toThrow();
+  } finally {
+    await agent.close();
+  }
   await closeApp(app);
 });

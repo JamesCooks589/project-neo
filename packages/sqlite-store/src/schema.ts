@@ -1,5 +1,9 @@
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import type { Environment, RunRecord } from '@project-neo/app-service';
+import type {
+  Environment,
+  RunRecord,
+  RunStarter,
+} from '@project-neo/app-service';
 import type { RequestDefinition, Workflow } from '@project-neo/workflow-core';
 
 /*
@@ -39,6 +43,7 @@ export const runs = sqliteTable(
     workflowId: text('workflow_id').notNull(),
     workflowRevision: integer('workflow_revision').notNull(),
     environmentId: text('environment_id'),
+    startedBy: text('started_by').$type<RunStarter>(),
     status: text('status').notNull(),
     startedAt: text('started_at').notNull(),
     finishedAt: text('finished_at'),

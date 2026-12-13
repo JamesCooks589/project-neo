@@ -17,7 +17,13 @@ import {
   updateNode,
 } from '../shared/edit';
 import type { EdgeRef } from './Board';
-import { IssueList, JsonField, NumberField, TextField } from './Fields';
+import {
+  IssueList,
+  JsonField,
+  NoteField,
+  NumberField,
+  TextField,
+} from './Fields';
 
 /**
  * Opens a saved request in the requests view. blocked says why it cannot be
@@ -230,6 +236,17 @@ function StepInspector({
           );
         }}
       />
+      <NoteField
+        value={node.note}
+        placeholder="Why this step is here"
+        onChange={(note) => {
+          const { note: _note, ...rest } = node;
+          onNode(
+            (note === undefined ? rest : { ...rest, note }) as WorkflowNode,
+            'note',
+          );
+        }}
+      />
       <Settings
         node={node}
         requests={requests}
@@ -367,6 +384,14 @@ function WorkflowInspector({
         label="Workflow name"
         value={workflow.name}
         onChange={(name) => apply({ ...workflow, name }, 'workflow-name')}
+      />
+      <NoteField
+        value={workflow.note}
+        placeholder="What this workflow shows"
+        onChange={(note) => {
+          const { note: _note, ...rest } = workflow;
+          apply(note === undefined ? rest : { ...rest, note }, 'workflow-note');
+        }}
       />
       <NumberField
         label="Maximum run time (ms)"

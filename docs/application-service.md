@@ -1,7 +1,7 @@
 # Application service
 
 packages/app-service is the layer between any client (the planned desktop UI,
-a future MCP adapter, tests) and the workflow engine. Clients don't call the
+the MCP server, tests) and the workflow engine. Clients don't call the
 engine or storage directly. They use one service, so all of them follow the
 same rules and see each other's changes.
 
@@ -73,7 +73,8 @@ const record = await run.done;
   lock, so a run never mixes revisions. The engine freezes that snapshot, so
   later edits only affect later runs. A run record is stored as running when it
   starts and replaced by the complete redacted report when it finishes. Run
-  history keeps the workflow revision and environment ID used.
+  history keeps the workflow revision and environment ID used, and whether the
+  user or an agent started the run when the host says so.
 - **Interrupted runs:** Opening the service marks runs still stored as running
   (left by a process that stopped) as interrupted, with RUN_INTERRUPTED.
 - **Secrets:** Secret values are never stored. The resolver receives the secret
@@ -110,5 +111,9 @@ worker), never a renderer. Live run
 events are streamed to subscribers, not stored incrementally; the stored report
 contains the complete ordered event list.
 
-The service assumes it is the only writer to its store. A future MCP adapter
-should call the same in-process service rather than open the database itself.
+The service assumes it is the only writer to its store. The MCP server in
+packages/mcp-server therefore runs inside the desktop app and calls the same
+service, rather than opening the database itself. It imports with
+checkRevisions, which refuses to replace a definition unless the bundle
+carries its current revision, so an agent cannot overwrite an edit it has
+not read.

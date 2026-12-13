@@ -7,6 +7,7 @@ const builds = [
   'packages/http-adapter/dist',
   'packages/app-service/dist',
   'packages/sqlite-store/dist',
+  'packages/mcp-server/dist',
   'tools/fixture-api/dist',
   'tools/runner/dist',
   'apps/desktop/dist',
